@@ -1,8 +1,9 @@
-import type { DailyHealth, SleepNight } from '../api/types';
+import type { DailyHealth, GoogleHealthStatusResponse, SleepNight } from '../api/types';
 import { formatDayLabel, toDayKey } from '../lib/days';
 import {
   formatDuration,
   formatNumber,
+  hasAnyNumber,
   latestValue,
   mainSleepByDay,
   seriesFor,
@@ -18,6 +19,8 @@ interface TodayCardProps {
   /** Ascending; the newest recorded value within these days is shown. */
   dayKeys: string[];
   today: Date;
+  /** Null while loading or when the request failed. */
+  syncStatus: GoogleHealthStatusResponse | null;
 }
 
 const TODAY_METRICS: { key: MetricKey; label: string }[] = [
@@ -33,7 +36,7 @@ const SLEEP_STAGES = [
   { key: 'minutesAwake', label: 'Awake' },
 ] as const;
 
-export function TodayCard({ days, nights, dayKeys, today }: TodayCardProps) {
+export function TodayCard({ days, nights, dayKeys, today, syncStatus }: TodayCardProps) {
   const todayKey = toDayKey(today);
   const dateNote = (dayKey: string) => (dayKey === todayKey ? undefined : formatDayLabel(dayKey));
 
@@ -83,7 +86,7 @@ export function TodayCard({ days, nights, dayKeys, today }: TodayCardProps) {
         <p className="empty-note">
           {days?.some(hasAnyNumber) || (nights?.length ?? 0) > 0
             ? `No steps, resting heart rate or heart rate variability in the last ${dayKeys.length} days.`
-            : 'No daily data yet. Connect your watch to start.'}
+            : describeNoData(syncStatus)}
         </p>
       )}
     </Card>
@@ -119,6 +122,13 @@ function SleepTile({ minutesAsleep, night, note }: SleepTileProps) {
   );
 }
 
-function hasAnyNumber({ date: _date, ...numbers }: DailyHealth): boolean {
-  return Object.values(numbers).some((value) => value !== null);
+/** Why there are no numbers, saying only what the sync status tells us. */
+function describeNoData(syncStatus: GoogleHealthStatusResponse | null): string {
+  if (syncStatus?.status === 'CONNECTED') {
+    return 'Connected. Data appears after the next hourly sync.';
+  }
+  if (syncStatus?.connected === false) {
+    return 'No daily data yet. Connect your watch to start.';
+  }
+  return 'No daily data yet.';
 }

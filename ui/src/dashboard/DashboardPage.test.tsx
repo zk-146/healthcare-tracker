@@ -89,7 +89,7 @@ describe('DashboardPage', () => {
     await waitFor(() => expect(screen.getByText('12')).toBeInTheDocument());
     expect(screen.getByRole('heading', { name: /22 Aug/ })).toBeInTheDocument();
     expect(screen.getAllByTestId('chart-bar')).toHaveLength(7);
-    expect(screen.getByText(/5 days ago/i)).toBeInTheDocument();
+    expect(screen.getByText('Up to date')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Today' })).toBeInTheDocument();
     expect(screen.getByRole('img', { name: /^Steps, last 30 days/ })).toBeInTheDocument();
     expect(api.get).toHaveBeenCalledWith('/api/v1/health/daily?from=2026-07-29&to=2026-08-27');
@@ -248,8 +248,8 @@ describe('DashboardPage', () => {
         lastSyncedAt: null,
       },
       '/api/v1/milestones': [],
-      '/api/v1/health/daily': dailyHealthRows,
-      '/api/v1/health/sleep': sleepRows,
+      '/api/v1/health/daily': [],
+      '/api/v1/health/sleep': [],
     });
 
     render(<DashboardPage api={api} today={today} />);
@@ -257,6 +257,50 @@ describe('DashboardPage', () => {
     await waitFor(() =>
       expect(screen.getByText(/no activity data yet/i)).toBeInTheDocument(),
     );
+  });
+
+  it.each([
+    ['daily numbers', [dailyHealth('2026-08-26', { vo2Max: 44 })], [], /26 Aug \(yesterday\)/],
+    ['a night', [], [sleepNight('2026-08-26')], /26 Aug \(yesterday\)/],
+    ['a workout, beside a day without numbers', [dailyHealth('2026-08-27')], [], /5 days ago/],
+  ])('takes the age of the data from %s when newest', async (_name, daily, nights, age) => {
+    const api = apiReturning({
+      '/api/v1/summary/daily': summary,
+      '/api/v1/summary/weekly': summary,
+      '/api/v1/activities': activitiesPage,
+      '/api/v1/integrations/google-health/status': {
+        connected: true,
+        status: 'CONNECTED',
+        lastSyncedAt: '2026-08-22T04:00:00',
+      },
+      '/api/v1/milestones': [],
+      '/api/v1/health/daily': daily,
+      '/api/v1/health/sleep': nights,
+    });
+
+    render(<DashboardPage api={api} today={today} />);
+
+    expect(await screen.findByText(age)).toBeInTheDocument();
+  });
+
+  it.each([
+    ['connected', { connected: true, status: 'CONNECTED' }, /^Connected\. Data appears/],
+    ['not connected', { connected: false, status: null }, /Connect your watch to start/],
+    ['unknown', new ApiError(500, { error: 'Status broke' }), /^No daily data yet\.$/],
+  ])('explains missing daily data when the watch is %s', async (_name, status, text) => {
+    const api = apiReturning({
+      '/api/v1/summary/daily': summary,
+      '/api/v1/summary/weekly': summary,
+      '/api/v1/activities': { ...activitiesPage, content: [], totalElements: 0 },
+      '/api/v1/integrations/google-health/status': status,
+      '/api/v1/milestones': [],
+      '/api/v1/health/daily': [],
+      '/api/v1/health/sleep': [],
+    });
+
+    render(<DashboardPage api={api} today={today} />);
+
+    expect(await screen.findByText(text)).toBeInTheDocument();
   });
 
   it('reports real staleness instead of "no data" when the newest row is outside the 7-day chart window', async () => {
@@ -276,8 +320,8 @@ describe('DashboardPage', () => {
         lastSyncedAt: '2026-08-22T04:00:00',
       },
       '/api/v1/milestones': [],
-      '/api/v1/health/daily': dailyHealthRows,
-      '/api/v1/health/sleep': sleepRows,
+      '/api/v1/health/daily': [],
+      '/api/v1/health/sleep': [],
     });
 
     render(<DashboardPage api={api} today={farFutureToday} />);

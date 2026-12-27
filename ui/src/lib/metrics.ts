@@ -19,6 +19,11 @@ export function seriesFor(
   return dayKeys.map((dayKey) => ({ dayKey, value: byDay.get(dayKey) ?? null }));
 }
 
+/** False for a day on which nothing was recorded. */
+export function hasAnyNumber({ date: _date, ...numbers }: DailyHealth): boolean {
+  return Object.values(numbers).some((value) => value !== null);
+}
+
 /** One sleep per wake date: the main sleep, else the longest. */
 export function mainSleepByDay(nights: SleepNight[]): Map<string, SleepNight> {
   const byDay = new Map<string, SleepNight>();

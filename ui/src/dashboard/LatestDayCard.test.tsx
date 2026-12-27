@@ -34,4 +34,16 @@ describe('LatestDayCard', () => {
     render(<LatestDayCard bucket={null} />);
     expect(screen.getByText(/no activity data yet/i)).toBeInTheDocument();
   });
+
+  it('says there are no workouts, rather than no data, when it covers workouts only', () => {
+    render(<LatestDayCard bucket={null} workoutsOnly />);
+    expect(screen.getByText('No workouts in the last 30 days.')).toBeInTheDocument();
+    expect(screen.queryByText(/import a fitbit csv/i)).not.toBeInTheDocument();
+  });
+
+  it('does not call workout calories a total burn', () => {
+    render(<LatestDayCard bucket={bucket} workoutsOnly />);
+    expect(screen.getByText('1,452').parentElement).toHaveTextContent('kcal');
+    expect(screen.queryByText(/total burn/i)).not.toBeInTheDocument();
+  });
 });

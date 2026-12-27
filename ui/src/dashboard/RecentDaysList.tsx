@@ -22,7 +22,11 @@ export function RecentDaysList({
   return (
     <Card title={workoutsOnly ? 'Workouts, recent days' : 'Recent days'}>
       {populated.length === 0 ? (
-        <p className="empty-note">No days recorded in this window.</p>
+        <p className="empty-note">
+          {workoutsOnly
+            ? `No workouts in the last ${buckets.length} days.`
+            : 'No days recorded in this window.'}
+        </p>
       ) : (
         <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
           {populated.map((bucket) => (

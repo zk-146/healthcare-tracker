@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import type { DailyHealth, SleepNight } from '../api/types';
+import type { DailyHealth, GoogleHealthStatusResponse, SleepNight } from '../api/types';
 import { rollingWindow } from '../lib/days';
 import { dailyHealth } from '../testing/dailyHealth';
 import { sleepNight } from '../testing/sleepNight';
@@ -9,8 +9,26 @@ import { TodayCard } from './TodayCard';
 const today = new Date(2026, 7, 27);
 const dayKeys = rollingWindow(today, 30);
 
-function renderCard(days: DailyHealth[] | null, nights: SleepNight[] | null = []) {
-  return render(<TodayCard days={days} nights={nights} dayKeys={dayKeys} today={today} />);
+const notConnected: GoogleHealthStatusResponse = {
+  connected: false,
+  status: null,
+  lastSyncedAt: null,
+};
+
+function renderCard(
+  days: DailyHealth[] | null,
+  nights: SleepNight[] | null = [],
+  syncStatus: GoogleHealthStatusResponse | null = notConnected,
+) {
+  return render(
+    <TodayCard
+      days={days}
+      nights={nights}
+      dayKeys={dayKeys}
+      today={today}
+      syncStatus={syncStatus}
+    />,
+  );
 }
 
 function stages(): string[] {
@@ -51,6 +69,24 @@ describe('TodayCard', () => {
     expect(
       screen.getByText('No daily data yet. Connect your watch to start.'),
     ).toBeInTheDocument();
+  });
+
+  it('tells a connected owner without data when it will appear', () => {
+    renderCard([], [], { connected: true, status: 'CONNECTED', lastSyncedAt: null });
+
+    expect(
+      screen.getByText('Connected. Data appears after the next hourly sync.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/connect your watch/i)).not.toBeInTheDocument();
+  });
+
+  it.each<[string, GoogleHealthStatusResponse | null]>([
+    ['the watch must be reconnected', { ...notConnected, connected: true, status: 'NEEDS_RECONNECT' }],
+    ['the status is unknown', null],
+  ])('neither claims a connection nor asks for one when %s', (_name, syncStatus) => {
+    renderCard([], [], syncStatus);
+
+    expect(screen.getByText('No daily data yet.')).toBeInTheDocument();
   });
 
   it('does not ask to connect a watch when only other metrics have data', () => {

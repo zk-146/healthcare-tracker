@@ -41,4 +41,11 @@ describe('RecentDaysList', () => {
     render(<RecentDaysList buckets={[]} />);
     expect(screen.getByText(/no days recorded/i)).toBeInTheDocument();
   });
+
+  it('says there are no workouts, rather than no days, when it covers workouts only', () => {
+    const empty = { ...bucket('2026-08-22', 0), activityCount: 0 };
+    render(<RecentDaysList buckets={Array(7).fill(empty)} workoutsOnly />);
+    expect(screen.getByText('No workouts in the last 7 days.')).toBeInTheDocument();
+    expect(screen.queryByText(/no days recorded/i)).not.toBeInTheDocument();
+  });
 });

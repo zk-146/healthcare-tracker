@@ -15,6 +15,7 @@ import type {
   SummaryResponse,
 } from '../api/types';
 import { bucketByDay, dayKeyOf, rollingWindow, type DayBucket } from '../lib/days';
+import { hasAnyNumber } from '../lib/metrics';
 import { useLoadable } from '../lib/useLoadable';
 import { ErrorNote } from '../ui/ErrorNote';
 import { Skeleton } from '../ui/Skeleton';
@@ -68,6 +69,7 @@ export function DashboardPage({ api, today = new Date() }: DashboardPageProps) {
   );
 
   const days = dailyHealth.state === 'ready' ? dailyHealth.value : null;
+  const syncStatus = sync.state === 'ready' ? sync.value : null;
   const nights = sleep.state === 'ready' ? sleep.value : null;
   // Daily rows are whole-day totals, so beside them the activity cards must say they count only
   // workouts. Without them the activity rows may be imported whole days, and the titles stay.
@@ -85,6 +87,17 @@ export function DashboardPage({ api, today = new Date() }: DashboardPageProps) {
           .sort((a, b) => a.localeCompare(b))
           .at(-1) ?? null
       : null;
+
+  // Daily numbers and sleep are newer than the last workout on most days.
+  const newestDataDayKey =
+    [
+      latestDayKey,
+      ...(days ?? []).filter(hasAnyNumber).map((day) => day.date),
+      ...(nights ?? []).map((night) => night.wakeDate),
+    ]
+      .filter((dayKey) => dayKey !== null)
+      .sort((a, b) => a.localeCompare(b))
+      .at(-1) ?? null;
 
   const latestBucket = lookbackBuckets.find((bucket) => bucket.dayKey === latestDayKey) ?? null;
 
@@ -104,7 +117,13 @@ export function DashboardPage({ api, today = new Date() }: DashboardPageProps) {
             <ErrorNote message={`Daily numbers: ${dailyHealth.message}`} />
           )}
           {sleep.state === 'error' && <ErrorNote message={`Sleep: ${sleep.message}`} />}
-          <TodayCard days={days} nights={nights} dayKeys={lookbackKeys} today={today} />
+          <TodayCard
+            days={days}
+            nights={nights}
+            dayKeys={lookbackKeys}
+            today={today}
+            syncStatus={syncStatus}
+          />
         </>
       )}
 
@@ -125,9 +144,9 @@ export function DashboardPage({ api, today = new Date() }: DashboardPageProps) {
       {sync.state !== 'loading' && (
         <FreshnessCard
           api={api}
-          latestDayKey={latestDayKey}
+          latestDayKey={newestDataDayKey}
           today={today}
-          status={sync.state === 'ready' ? sync.value : null}
+          status={syncStatus}
           syncError={sync.state === 'error'}
           onDisconnected={() => setSyncReloadKey((current) => current + 1)}
         />

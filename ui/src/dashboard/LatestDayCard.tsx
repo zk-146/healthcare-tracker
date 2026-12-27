@@ -13,7 +13,9 @@ export function LatestDayCard({ bucket, workoutsOnly = false }: LatestDayCardPro
     return (
       <Card title="Latest day">
         <p className="empty-note">
-          No activity data yet. Import a Fitbit CSV to get started.
+          {workoutsOnly
+            ? 'No workouts in the last 30 days.'
+            : 'No activity data yet. Import a Fitbit CSV to get started.'}
         </p>
       </Card>
     );
@@ -26,7 +28,10 @@ export function LatestDayCard({ bucket, workoutsOnly = false }: LatestDayCardPro
       <div className="stats-row">
         <Stat value={bucket.steps.toLocaleString()} label="steps" />
         <Stat value={bucket.distanceKm.toFixed(1)} label="km" />
-        <Stat value={Math.round(bucket.calories).toLocaleString()} label="total burn" />
+        <Stat
+          value={Math.round(bucket.calories).toLocaleString()}
+          label={workoutsOnly ? 'kcal' : 'total burn'}
+        />
       </div>
     </Card>
   );
