@@ -15,6 +15,7 @@ import type {
   Page,
   ProfileResponse,
   ProfileUpdateInput,
+  SleepNight,
   SummaryPeriod,
   SummaryResponse,
 } from './types';
@@ -76,6 +77,12 @@ export function listActivities(
 export function getDailyHealth(api: ApiClient, from: string, to: string): Promise<DailyHealth[]> {
   const params = new URLSearchParams({ from, to });
   return api.get<DailyHealth[]>(`/api/v1/health/daily?${params.toString()}`);
+}
+
+/** Sleeps that ended within an inclusive day range. */
+export function getSleep(api: ApiClient, from: string, to: string): Promise<SleepNight[]> {
+  const params = new URLSearchParams({ from, to });
+  return api.get<SleepNight[]>(`/api/v1/health/sleep?${params.toString()}`);
 }
 
 export function getSyncStatus(api: ApiClient): Promise<GoogleHealthStatusResponse> {

@@ -1,10 +1,17 @@
 import { useState } from 'react';
 import { type ApiClient } from '../api/client';
-import { getDailyHealth, getDailySummary, getSyncStatus, listActivities } from '../api/endpoints';
+import {
+  getDailyHealth,
+  getDailySummary,
+  getSleep,
+  getSyncStatus,
+  listActivities,
+} from '../api/endpoints';
 import type {
   ActivityResponse,
   DailyHealth,
   GoogleHealthStatusResponse,
+  SleepNight,
   SummaryResponse,
 } from '../api/types';
 import { bucketByDay, dayKeyOf, rollingWindow, type DayBucket } from '../lib/days';
@@ -54,10 +61,14 @@ export function DashboardPage({ api, today = new Date() }: DashboardPageProps) {
     () => getDailyHealth(api, from, to),
     [api, from, to],
   );
+  const sleep = useLoadable<SleepNight[]>(() => getSleep(api, from, to), [api, from, to]);
   const sync = useLoadable<GoogleHealthStatusResponse>(
     () => getSyncStatus(api),
     [api, syncReloadKey],
   );
+
+  const days = dailyHealth.state === 'ready' ? dailyHealth.value : null;
+  const nights = sleep.state === 'ready' ? sleep.value : null;
 
   const lookbackBuckets: DayBucket[] =
     activities.state === 'ready' ? bucketByDay(activities.value, lookbackKeys) : [];
@@ -82,10 +93,14 @@ export function DashboardPage({ api, today = new Date() }: DashboardPageProps) {
 
       <MilestonesCard api={api} />
 
-      {dailyHealth.state === 'loading' && <Skeleton height={120} />}
-      {dailyHealth.state === 'error' && <ErrorNote message={dailyHealth.message} />}
-      {dailyHealth.state === 'ready' && (
-        <TodayCard days={dailyHealth.value} dayKeys={lookbackKeys} today={today} />
+      {dailyHealth.state === 'loading' && sleep.state === 'loading' ? (
+        <Skeleton height={120} />
+      ) : (
+        <>
+          {dailyHealth.state === 'error' && <ErrorNote message={dailyHealth.message} />}
+          {sleep.state === 'error' && <ErrorNote message={`Sleep: ${sleep.message}`} />}
+          <TodayCard days={days} nights={nights} dayKeys={lookbackKeys} today={today} />
+        </>
       )}
 
       {activities.state === 'loading' && <Skeleton height={110} />}
@@ -98,9 +113,7 @@ export function DashboardPage({ api, today = new Date() }: DashboardPageProps) {
         </>
       )}
 
-      {dailyHealth.state === 'ready' && (
-        <TrendsCard days={dailyHealth.value} dayKeys={lookbackKeys} />
-      )}
+      <TrendsCard days={days ?? []} nights={nights ?? []} dayKeys={lookbackKeys} />
 
       <SummaryDetailsCard api={api} />
 

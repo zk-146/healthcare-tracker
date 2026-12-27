@@ -1,15 +1,20 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import type { DailyHealth } from '../api/types';
+import type { DailyHealth, SleepNight } from '../api/types';
 import { rollingWindow } from '../lib/days';
 import { dailyHealth } from '../testing/dailyHealth';
+import { sleepNight } from '../testing/sleepNight';
 import { TodayCard } from './TodayCard';
 
 const today = new Date(2026, 7, 27);
 const dayKeys = rollingWindow(today, 30);
 
-function renderCard(days: DailyHealth[]) {
-  render(<TodayCard days={days} dayKeys={dayKeys} today={today} />);
+function renderCard(days: DailyHealth[] | null, nights: SleepNight[] | null = []) {
+  return render(<TodayCard days={days} nights={nights} dayKeys={dayKeys} today={today} />);
+}
+
+function stages(): string[] {
+  return screen.queryAllByRole('listitem').map((item) => item.textContent ?? '');
 }
 
 describe('TodayCard', () => {
@@ -53,5 +58,80 @@ describe('TodayCard', () => {
 
     expect(screen.queryByText(/connect your watch/i)).not.toBeInTheDocument();
     expect(screen.getByText(/no steps, resting heart rate/i)).toBeInTheDocument();
+  });
+
+  it("shows last night's time asleep with its stages", () => {
+    renderCard([], [
+      sleepNight('2026-08-27', {
+        minutesAsleep: 437,
+        minutesLight: 262,
+        minutesDeep: 75,
+        minutesRem: 100,
+        minutesAwake: 38,
+      }),
+    ]);
+
+    expect(screen.getByText('7h 17m').parentElement).not.toHaveTextContent('Aug');
+    expect(stages()).toEqual([
+      'Light sleep 4h 22m',
+      'Deep sleep 1h 15m',
+      'REM sleep 1h 40m',
+      'Awake 38m',
+    ]);
+  });
+
+  it('shows only the stages that were recorded', () => {
+    renderCard([], [sleepNight('2026-08-27', { minutesAsleep: 437, minutesDeep: 0 })]);
+
+    expect(stages()).toEqual(['Deep sleep 0m']);
+  });
+
+  it('shows the night rather than a nap on the same day', () => {
+    renderCard([], [
+      sleepNight('2026-08-27', { minutesAsleep: 40, mainSleep: false }),
+      sleepNight('2026-08-27', { minutesAsleep: 437 }),
+    ]);
+
+    expect(screen.getByText('7h 17m')).toBeInTheDocument();
+    expect(screen.queryByText('40m')).not.toBeInTheDocument();
+  });
+
+  it('dates an older night, passing over one of unknown length', () => {
+    renderCard([], [
+      sleepNight('2026-08-25', { minutesAsleep: 400 }),
+      sleepNight('2026-08-27', { minutesDeep: 60 }),
+    ]);
+
+    expect(screen.getByText('6h 40m').parentElement).toHaveTextContent('Tue 25 Aug');
+    expect(screen.queryByText('0m')).not.toBeInTheDocument();
+    expect(stages()).toEqual([]);
+  });
+
+  it('does not say there is no daily data when only sleep has data', () => {
+    renderCard([], [sleepNight('2026-08-27', { minutesAsleep: 437 })]);
+
+    expect(screen.queryByText(/no daily data|no steps/i)).not.toBeInTheDocument();
+  });
+
+  it('does not ask to connect a watch when a sleep of unknown length was recorded', () => {
+    renderCard([], [sleepNight('2026-08-27')]);
+
+    expect(screen.queryByText(/connect your watch/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/no steps, resting heart rate/i)).toBeInTheDocument();
+  });
+
+  it.each([
+    ['daily numbers are unavailable', null, []],
+    ['sleep is unavailable', [], null],
+  ])('renders nothing rather than claim there is no data when %s', (_name, days, nights) => {
+    const { container } = renderCard(days, nights);
+
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it('shows the daily numbers when sleep is unavailable', () => {
+    renderCard([dailyHealth('2026-08-27', { steps: 6307 })], null);
+
+    expect(screen.getByText('6,307')).toBeInTheDocument();
   });
 });

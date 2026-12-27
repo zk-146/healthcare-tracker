@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ApiClient } from '../api/client';
 import { ApiError } from '../api/client';
 import { dailyHealth } from '../testing/dailyHealth';
+import { sleepNight } from '../testing/sleepNight';
 import { DashboardPage } from './DashboardPage';
 
 const today = new Date(2026, 7, 27);
@@ -48,6 +49,8 @@ const activitiesPage = {
 
 const dailyHealthRows = [dailyHealth('2026-08-27', { steps: 4321, restingHeartRate: 58 })];
 
+const sleepRows = [sleepNight('2026-08-27', { minutesAsleep: 437 })];
+
 function apiReturning(handlers: Record<string, unknown>): ApiClient {
   return {
     get: vi.fn(async (path: string) => {
@@ -78,6 +81,7 @@ describe('DashboardPage', () => {
       },
       '/api/v1/milestones': [],
       '/api/v1/health/daily': dailyHealthRows,
+      '/api/v1/health/sleep': sleepRows,
     });
 
     render(<DashboardPage api={api} today={today} />);
@@ -89,6 +93,8 @@ describe('DashboardPage', () => {
     expect(screen.getByRole('heading', { name: 'Today' })).toBeInTheDocument();
     expect(screen.getByRole('img', { name: /^Steps, last 30 days/ })).toBeInTheDocument();
     expect(api.get).toHaveBeenCalledWith('/api/v1/health/daily?from=2026-07-29&to=2026-08-27');
+    expect(api.get).toHaveBeenCalledWith('/api/v1/health/sleep?from=2026-07-29&to=2026-08-27');
+    expect(screen.getByRole('img', { name: /^Time asleep, last 30 days/ })).toBeInTheDocument();
   });
 
   it('shows an error and keeps the other cards when the daily health call fails', async () => {
@@ -103,6 +109,7 @@ describe('DashboardPage', () => {
       },
       '/api/v1/milestones': [],
       '/api/v1/health/daily': new ApiError(500, { error: 'Daily health broke' }),
+      '/api/v1/health/sleep': [],
     });
 
     render(<DashboardPage api={api} today={today} />);
@@ -112,6 +119,43 @@ describe('DashboardPage', () => {
     expect(screen.getByText('12')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /22 Aug/ })).toBeInTheDocument();
     expect(screen.getAllByTestId('chart-bar')).toHaveLength(7);
+  });
+
+  it.each([
+    [
+      'sleep',
+      { '/api/v1/health/sleep': new ApiError(500, { error: 'Sleep broke' }) },
+      '4,321',
+      /^Steps, last 30 days/,
+    ],
+    [
+      'daily health',
+      { '/api/v1/health/daily': new ApiError(500, { error: 'Daily health broke' }) },
+      '7h 17m',
+      /^Time asleep, last 30 days/,
+    ],
+  ])('keeps the other numbers when the %s call fails', async (_name, failure, shown, chart) => {
+    const api = apiReturning({
+      '/api/v1/summary/daily': summary,
+      '/api/v1/summary/weekly': summary,
+      '/api/v1/activities': activitiesPage,
+      '/api/v1/integrations/google-health/status': {
+        connected: false,
+        status: null,
+        lastSyncedAt: null,
+      },
+      '/api/v1/milestones': [],
+      '/api/v1/health/daily': dailyHealthRows,
+      '/api/v1/health/sleep': sleepRows,
+      ...failure,
+    });
+
+    render(<DashboardPage api={api} today={today} />);
+
+    expect(await screen.findByRole('img', { name: chart })).toBeInTheDocument();
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    expect(screen.getAllByText(shown).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/no daily data/i)).not.toBeInTheDocument();
   });
 
   it('keeps the rest of the page usable when the summary call fails', async () => {
@@ -126,6 +170,7 @@ describe('DashboardPage', () => {
       },
       '/api/v1/milestones': [],
       '/api/v1/health/daily': dailyHealthRows,
+      '/api/v1/health/sleep': sleepRows,
     });
 
     render(<DashboardPage api={api} today={today} />);
@@ -146,6 +191,7 @@ describe('DashboardPage', () => {
       },
       '/api/v1/milestones': [],
       '/api/v1/health/daily': dailyHealthRows,
+      '/api/v1/health/sleep': sleepRows,
     });
 
     render(<DashboardPage api={api} today={today} />);
@@ -153,7 +199,7 @@ describe('DashboardPage', () => {
     await waitFor(() =>
       expect(screen.getByText(/too many requests/i)).toBeInTheDocument(),
     );
-    expect(api.get).toHaveBeenCalledTimes(6);
+    expect(api.get).toHaveBeenCalledTimes(7);
   });
 
   it('shows the empty state when the account has no activities', async () => {
@@ -168,6 +214,7 @@ describe('DashboardPage', () => {
       },
       '/api/v1/milestones': [],
       '/api/v1/health/daily': dailyHealthRows,
+      '/api/v1/health/sleep': sleepRows,
     });
 
     render(<DashboardPage api={api} today={today} />);
@@ -195,6 +242,7 @@ describe('DashboardPage', () => {
       },
       '/api/v1/milestones': [],
       '/api/v1/health/daily': dailyHealthRows,
+      '/api/v1/health/sleep': sleepRows,
     });
 
     render(<DashboardPage api={api} today={farFutureToday} />);
@@ -217,6 +265,7 @@ describe('DashboardPage', () => {
       },
       '/api/v1/milestones': [],
       '/api/v1/health/daily': dailyHealthRows,
+      '/api/v1/health/sleep': sleepRows,
     });
 
     render(<DashboardPage api={api} today={today} />);

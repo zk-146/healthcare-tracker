@@ -71,6 +71,22 @@ export interface DailyHealth {
   vo2Max: number | null;
 }
 
+/** GET /api/v1/health/sleep — one sleep, a night or a nap. Null means not recorded, never zero. */
+export interface SleepNight {
+  /** Zoneless UTC, so not a local clock time. */
+  startedAt: string;
+  /** Zoneless UTC, so not a local clock time. */
+  endedAt: string;
+  /** The user's calendar day the sleep ended on, "YYYY-MM-DD". */
+  wakeDate: string;
+  minutesAsleep: number | null;
+  minutesAwake: number | null;
+  minutesLight: number | null;
+  minutesDeep: number | null;
+  minutesRem: number | null;
+  mainSleep: boolean;
+}
+
 export interface AuthResponse {
   token: string;
   refreshToken: string;

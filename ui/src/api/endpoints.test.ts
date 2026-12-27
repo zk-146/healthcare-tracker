@@ -15,6 +15,7 @@ import {
   getMonthlySummary,
   getNotesInsight,
   getProfile,
+  getSleep,
   getSummaryFor,
   getSummaryRange,
   getWeeklySummary,
@@ -477,5 +478,15 @@ describe('getDailyHealth', () => {
     expect(api.get).toHaveBeenCalledWith(
       '/api/v1/health/daily?from=2026-07-29&to=2026-08-27',
     );
+  });
+});
+
+describe('getSleep', () => {
+  it('requests the inclusive wake date range', async () => {
+    const api = spyClient();
+
+    await getSleep(api, '2026-07-29', '2026-08-27');
+
+    expect(api.get).toHaveBeenCalledWith('/api/v1/health/sleep?from=2026-07-29&to=2026-08-27');
   });
 });

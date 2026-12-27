@@ -8,6 +8,7 @@
   --accent: #3b6ea5;
   --danger: #c2410c;
   --on-accent: #ffffff;
+  --gap-mark: color-mix(in srgb, var(--text) 20%, transparent);
   --radius: 12px;
 }
 
@@ -21,6 +22,7 @@
     --accent: #78a6d8;
     --danger: #f0805a;
     --on-accent: #14202b;
+    --gap-mark: color-mix(in srgb, var(--text) 35%, transparent);
   }
 }
 
@@ -98,6 +100,28 @@ body {
   margin-top: 4px;
   line-height: 1.4;
   letter-spacing: 0.02em;
+}
+
+/* Full width under the three daily tiles, or alone when there are none. */
+.today-stats + .today-sleep {
+  margin-top: 8px;
+}
+
+.sleep-stages {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 2px 14px;
+  margin: 8px 8px 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.sleep-stages b {
+  font-weight: 600;
+  color: var(--text);
 }
 
 .streak-value {
@@ -180,6 +204,12 @@ body {
   gap: 24px 20px;
 }
 
+/* Plots in one row stay level even when one chart's figures take two lines. */
+.trends > div {
+  display: flex;
+  flex-direction: column;
+}
+
 .trend-title {
   margin: 0;
   font-size: 13px;
@@ -188,12 +218,18 @@ body {
 
 .trend-figures {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: baseline;
   gap: 8px;
   margin-bottom: 8px;
   font-size: 11px;
   color: var(--muted);
+}
+
+/* Long figures, such as durations, wrap as whole groups rather than inside one. */
+.trend-figures > span {
+  white-space: nowrap;
 }
 
 .trend-latest {
@@ -204,6 +240,7 @@ body {
 }
 
 .trend-plot {
+  margin-top: auto;
   display: flex;
   height: 64px;
   border-bottom: 1px solid var(--line);
@@ -244,7 +281,7 @@ body {
 .trend-missing {
   width: 100%;
   height: 2px;
-  background: color-mix(in srgb, var(--text) 20%, transparent);
+  background: var(--gap-mark);
 }
 
 .trend-axis {

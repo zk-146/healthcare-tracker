@@ -1,14 +1,15 @@
 import { render, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import type { DailyHealth } from '../api/types';
+import type { DailyHealth, SleepNight } from '../api/types';
 import { rollingWindow } from '../lib/days';
 import { dailyHealth } from '../testing/dailyHealth';
+import { sleepNight } from '../testing/sleepNight';
 import { TrendsCard } from './TrendsCard';
 
 const dayKeys = rollingWindow(new Date(2026, 7, 27), 30);
 
-function renderCard(days: DailyHealth[]) {
-  return render(<TrendsCard days={days} dayKeys={dayKeys} />);
+function renderCard(days: DailyHealth[], nights: SleepNight[] = []) {
+  return render(<TrendsCard days={days} nights={nights} dayKeys={dayKeys} />);
 }
 
 function slotsOf(chart: HTMLElement): HTMLElement[] {
@@ -76,7 +77,7 @@ describe('TrendsCard', () => {
     expect(screen.getByText('Low 95.0 · High 98.2')).toBeInTheDocument();
     expect(
       screen.getByRole('img', {
-        name: 'Blood oxygen (%), last 30 days: low 95.0, high 98.2, latest 96.5 on Tue 25 Aug',
+        name: 'Blood oxygen (%), last 30 days: low 95.0, high 98.2, latest 96.5 on Tue 25 Aug, 27 days without data',
       }),
     ).toBeInTheDocument();
   });
@@ -120,5 +121,35 @@ describe('TrendsCard', () => {
     const { container } = renderCard([]);
 
     expect(container).toBeEmptyDOMElement();
+  });
+
+  it.each([
+    [0, dayKeys],
+    [1, dayKeys.slice(1)],
+  ])('says in the chart label that %s days have no data', (missing, recorded) => {
+    renderCard(recorded.map((key) => dailyHealth(key, { steps: 100 })));
+
+    expect(screen.getByRole('img').getAttribute('aria-label')).toMatch(
+      new RegExp(`, ${missing} ${missing === 1 ? 'day' : 'days'} without data$`),
+    );
+  });
+
+  it('charts time asleep as bars from zero, with gaps for missing nights', () => {
+    renderCard([], [
+      sleepNight('2026-08-25', { minutesAsleep: 219 }),
+      sleepNight('2026-08-26'),
+      sleepNight('2026-08-27', { minutesAsleep: 40, mainSleep: false }),
+      sleepNight('2026-08-27', { minutesAsleep: 438 }),
+    ]);
+
+    const chart = screen.getByRole('img', { name: /^Time asleep, last 30 days/ });
+    const slots = slotsOf(chart);
+    expect(slots.filter((slot) => slot.dataset.empty === 'true')).toHaveLength(28);
+    expect(slots[28]).toHaveAttribute('title', 'Wed 26 Aug: no data');
+    expect(slots[29]).toHaveAttribute('title', 'Thu 27 Aug: 7h 18m');
+    expect(markOf(slots[27])).toHaveStyle({ height: '50%' });
+    expect(markOf(slots[29])).toHaveStyle({ height: '100%' });
+    expect(screen.getByText('7h 18m')).toBeInTheDocument();
+    expect(screen.getByText('Low 3h 39m · High 7h 18m')).toBeInTheDocument();
   });
 });

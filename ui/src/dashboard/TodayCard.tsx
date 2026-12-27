@@ -1,11 +1,21 @@
-import type { DailyHealth } from '../api/types';
+import type { DailyHealth, SleepNight } from '../api/types';
 import { formatDayLabel, toDayKey } from '../lib/days';
-import { formatNumber, latestValue, seriesFor, type MetricKey } from '../lib/metrics';
+import {
+  formatDuration,
+  formatNumber,
+  latestValue,
+  mainSleepByDay,
+  seriesFor,
+  sleepSeries,
+  type MetricKey,
+} from '../lib/metrics';
 import { Card } from '../ui/Card';
 import { Stat } from '../ui/Stat';
 
 interface TodayCardProps {
-  days: DailyHealth[];
+  /** Null while loading or when the request failed; likewise `nights`. */
+  days: DailyHealth[] | null;
+  nights: SleepNight[] | null;
   /** Ascending; the newest recorded value within these days is shown. */
   dayKeys: string[];
   today: Date;
@@ -17,29 +27,88 @@ const TODAY_METRICS: { key: MetricKey; label: string }[] = [
   { key: 'hrvMs', label: 'heart rate variability (ms)' },
 ];
 
-export function TodayCard({ days, dayKeys, today }: TodayCardProps) {
+const SLEEP_STAGES = [
+  { key: 'minutesLight', label: 'Light sleep' },
+  { key: 'minutesDeep', label: 'Deep sleep' },
+  { key: 'minutesRem', label: 'REM sleep' },
+  { key: 'minutesAwake', label: 'Awake' },
+] as const;
+
+export function TodayCard({ days, nights, dayKeys, today }: TodayCardProps) {
   const todayKey = toDayKey(today);
+  const dateNote = (dayKey: string) => (dayKey === todayKey ? undefined : formatDayLabel(dayKey));
+
   const stats = TODAY_METRICS.flatMap(({ key, label }) => {
-    const latest = latestValue(seriesFor(days, dayKeys, key));
+    const latest = latestValue(seriesFor(days ?? [], dayKeys, key));
     if (latest === null || latest.value === null) {
       return [];
     }
-    const note = latest.dayKey === todayKey ? undefined : formatDayLabel(latest.dayKey);
-    return [<Stat key={key} value={formatNumber(latest.value, 0)} label={label} note={note} />];
+    return [
+      <Stat
+        key={key}
+        value={formatNumber(latest.value, 0)}
+        label={label}
+        note={dateNote(latest.dayKey)}
+      />,
+    ];
   });
+
+  const sleepByDay = mainSleepByDay(nights ?? []);
+  const latestSleep = latestValue(sleepSeries(nights ?? [], dayKeys));
+  const hasTiles = stats.length > 0 || latestSleep !== null;
+
+  // With a request still out or failed, we cannot say that there is no data.
+  if (!hasTiles && (days === null || nights === null)) {
+    return null;
+  }
 
   return (
     <Card title="Today">
-      {stats.length > 0 ? (
-        <div className="stats-row today-stats">{stats}</div>
-      ) : (
+      {stats.length > 0 && <div className="stats-row today-stats">{stats}</div>}
+      {latestSleep !== null && latestSleep.value !== null && (
+        <SleepTile
+          minutesAsleep={latestSleep.value}
+          night={sleepByDay.get(latestSleep.dayKey)!}
+          note={dateNote(latestSleep.dayKey)}
+        />
+      )}
+      {!hasTiles && (
         <p className="empty-note">
-          {days.some(hasAnyNumber)
+          {days?.some(hasAnyNumber) || (nights?.length ?? 0) > 0
             ? `No steps, resting heart rate or heart rate variability in the last ${dayKeys.length} days.`
             : 'No daily data yet. Connect your watch to start.'}
         </p>
       )}
     </Card>
+  );
+}
+
+interface SleepTileProps {
+  minutesAsleep: number;
+  night: SleepNight;
+  note: string | undefined;
+}
+
+function SleepTile({ minutesAsleep, night, note }: SleepTileProps) {
+  const stages = SLEEP_STAGES.flatMap(({ key, label }) => {
+    const minutes = night[key];
+    return minutes === null ? [] : [{ label, minutes }];
+  });
+
+  return (
+    <div className="today-sleep">
+      <Stat value={formatDuration(minutesAsleep)} label="time asleep" note={note}>
+        {stages.length > 0 && (
+          <ul className="sleep-stages">
+            {stages.map(({ label, minutes }) => (
+              <li key={label}>
+                {label} <b>{formatDuration(minutes)}</b>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Stat>
+    </div>
   );
 }
 

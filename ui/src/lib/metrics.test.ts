@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { dailyHealth } from '../testing/dailyHealth';
 import { rollingWindow } from './days';
-import { formatNumber, latestValue, seriesFor } from './metrics';
+import { sleepNight } from '../testing/sleepNight';
+import {
+  formatDuration,
+  formatNumber,
+  latestValue,
+  mainSleepByDay,
+  seriesFor,
+  sleepSeries,
+} from './metrics';
 
 const dayKeys = rollingWindow(new Date(2026, 7, 27), 30);
 
@@ -49,5 +57,68 @@ describe('formatNumber', () => {
   it('groups thousands and prints a fixed number of decimals', () => {
     expect(formatNumber(12345.6, 0)).toBe('12,346');
     expect(formatNumber(97, 1)).toBe('97.0');
+  });
+});
+
+describe('mainSleepByDay', () => {
+  const day = '2026-08-27';
+  const chosen = (...nights: ReturnType<typeof sleepNight>[]) =>
+    mainSleepByDay(nights).get(day)?.minutesAsleep;
+
+  it('picks the main sleep over a longer nap', () => {
+    const night = sleepNight(day, { minutesAsleep: 300 });
+    const nap = sleepNight(day, { minutesAsleep: 400, mainSleep: false });
+
+    expect(chosen(night, nap)).toBe(300);
+    expect(chosen(nap, night)).toBe(300);
+  });
+
+  it('picks the longest of two main sleeps', () => {
+    const short = sleepNight(day, { minutesAsleep: 120 });
+    const long = sleepNight(day, { minutesAsleep: 420 });
+
+    expect(chosen(short, long)).toBe(420);
+    expect(chosen(long, short)).toBe(420);
+  });
+
+  it('picks the longest when none is flagged main, with unknown lengths last', () => {
+    const unknown = sleepNight(day, { mainSleep: false });
+    const nap = sleepNight(day, { minutesAsleep: 0, mainSleep: false });
+    const longer = sleepNight(day, { minutesAsleep: 90, mainSleep: false });
+
+    expect(chosen(unknown, nap)).toBe(0);
+    expect(chosen(nap, unknown)).toBe(0);
+    expect(chosen(unknown, longer, nap)).toBe(90);
+  });
+
+  it('keys each sleep by its wake date', () => {
+    const nights = [sleepNight('2026-08-26'), sleepNight(day)];
+
+    expect([...mainSleepByDay(nights).keys()]).toEqual(['2026-08-26', day]);
+  });
+});
+
+describe('sleepSeries', () => {
+  it('has a gap for a missing night and for one of unknown length', () => {
+    const points = sleepSeries(
+      [sleepNight('2026-08-25'), sleepNight('2026-08-27', { minutesAsleep: 437 })],
+      dayKeys,
+    );
+
+    expect(points).toHaveLength(30);
+    expect(points.slice(27).map((point) => point.value)).toEqual([null, null, 437]);
+  });
+});
+
+describe('formatDuration', () => {
+  it.each([
+    [437, '7h 17m'],
+    [420, '7h 0m'],
+    [45, '45m'],
+    [0, '0m'],
+    [419.6, '7h 0m'],
+    [59.7, '1h 0m'],
+  ])('writes %s minutes as %s', (minutes, text) => {
+    expect(formatDuration(minutes)).toBe(text);
   });
 });

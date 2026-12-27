@@ -1,10 +1,12 @@
 import type { CSSProperties } from 'react';
-import type { DailyHealth } from '../api/types';
+import type { DailyHealth, SleepNight } from '../api/types';
 import { formatDayLabel } from '../lib/days';
 import {
+  formatDuration,
   formatNumber,
   latestValue,
   seriesFor,
+  sleepSeries,
   type MetricKey,
   type MetricPoint,
 } from '../lib/metrics';
@@ -12,6 +14,7 @@ import { Card } from '../ui/Card';
 
 interface TrendsCardProps {
   days: DailyHealth[];
+  nights: SleepNight[];
   /** Ascending; every chart has one slot per day. */
   dayKeys: string[];
 }
@@ -42,30 +45,41 @@ const TREND_METRICS: TrendMetric[] = [
   { key: 'vo2Max', title: 'Cardio fitness (VO₂ max)', decimals: 1, mark: 'dot' },
 ];
 
-export function TrendsCard({ days, dayKeys }: TrendsCardProps) {
+export function TrendsCard({ days, nights, dayKeys }: TrendsCardProps) {
   const heartRateRanges = heartRateRangeByDay(days);
-  const charts = TREND_METRICS.map((metric) => ({
-    metric,
-    points: seriesFor(days, dayKeys, metric.key),
-  })).filter(({ points }) => latestValue(points) !== null);
+  const metricCharts = TREND_METRICS.map(
+    ({ key, title, decimals, mark }): TrendChartProps => ({
+      title,
+      points: seriesFor(days, dayKeys, key),
+      format: (value) => formatNumber(value, decimals),
+      mark,
+      details: key === 'heartRateAvg' ? heartRateRanges : undefined,
+    }),
+  );
+  const sleepChart: TrendChartProps = {
+    title: 'Time asleep',
+    points: sleepSeries(nights, dayKeys),
+    format: formatDuration,
+    mark: 'bar',
+  };
+  // The amounts come first, then sleep, then the levels.
+  const firstDot = TREND_METRICS.findIndex((metric) => metric.mark === 'dot');
+  const charts = [
+    ...metricCharts.slice(0, firstDot),
+    sleepChart,
+    ...metricCharts.slice(firstDot),
+  ].filter(({ points }) => latestValue(points) !== null);
 
   if (charts.length === 0) {
-    return null; // TodayCard already explains that there is no data.
+    return null; // TodayCard and the error notes explain why.
   }
 
   return (
     <Card title={`Last ${dayKeys.length} days`}>
       <p className="trends-note">Grey marks are days without data.</p>
       <div className="trends">
-        {charts.map(({ metric, points }) => (
-          <TrendChart
-            key={metric.key}
-            title={metric.title}
-            points={points}
-            format={(value) => formatNumber(value, metric.decimals)}
-            mark={metric.mark}
-            details={metric.key === 'heartRateAvg' ? heartRateRanges : undefined}
-          />
+        {charts.map((chart) => (
+          <TrendChart key={chart.title} {...chart} />
         ))}
       </div>
     </Card>
@@ -91,6 +105,8 @@ function TrendChart({ title, points, format, mark, details }: TrendChartProps) {
   const high = Math.max(...values);
   const latestDay = formatDayLabel(latest.dayKey);
   const range = `low ${format(low)}, high ${format(high)}`;
+  const missing = points.length - values.length;
+  const gaps = `${missing} ${missing === 1 ? 'day' : 'days'} without data`;
 
   return (
     <div>
@@ -106,7 +122,7 @@ function TrendChart({ title, points, format, mark, details }: TrendChartProps) {
       <div
         className="trend-plot"
         role="img"
-        aria-label={`${title}, last ${points.length} days: ${range}, latest ${format(latest.value)} on ${latestDay}`}
+        aria-label={`${title}, last ${points.length} days: ${range}, latest ${format(latest.value)} on ${latestDay}, ${gaps}`}
       >
         {points.map(({ dayKey, value }) => (
           <div
