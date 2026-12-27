@@ -1,13 +1,16 @@
 package com.healthcare.activitytracker.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.healthcare.activitytracker.config.GoogleHealthProperties;
+import com.healthcare.activitytracker.exception.GoogleHealthApiException;
 import com.healthcare.activitytracker.model.entity.GoogleHealthConnection;
 import com.healthcare.activitytracker.model.entity.User;
 import com.healthcare.activitytracker.model.integration.ImportedWorkout;
@@ -38,7 +41,6 @@ class GoogleHealthConnectionSyncerTest {
 
   @BeforeEach
   void setUp() {
-    properties.setDeviceLabel("fitbit-charge-6");
     properties.setInitialBackfillDays(30);
     syncer =
         new GoogleHealthConnectionSyncer(
@@ -60,7 +62,7 @@ class GoogleHealthConnectionSyncerTest {
     int imported = syncer.syncConnection(connection);
 
     assertThat(imported).isEqualTo(1);
-    verify(activityService).importWorkout(userId, workout, "fitbit-charge-6");
+    verify(activityService).importWorkout(userId, workout, "fitbit-air");
 
     ArgumentCaptor<GoogleHealthConnection> captor =
         ArgumentCaptor.forClass(GoogleHealthConnection.class);
@@ -97,5 +99,43 @@ class GoogleHealthConnectionSyncerTest {
     // ~30 days back, allow a small execution window
     assertThat(since.getValue()).isBefore(LocalDateTime.now().minusDays(29));
     assertThat(since.getValue()).isAfter(LocalDateTime.now().minusDays(31));
+  }
+
+  @Test
+  void rereadsLastSevenDays() {
+    LocalDateTime watermark = LocalDateTime.of(2026, 3, 20, 8, 30);
+    connection.setLastSyncedAt(watermark);
+    when(connectionService.getFreshAccessToken(connection)).thenReturn("access-token");
+    when(client.fetchWorkoutsSince(anyString(), any())).thenReturn(List.of());
+
+    syncer.syncConnection(connection);
+
+    verify(client).fetchWorkoutsSince("access-token", watermark.minusDays(7));
+  }
+
+  @Test
+  void emptyResultKeepsWatermark() {
+    LocalDateTime watermark = LocalDateTime.of(2026, 3, 20, 8, 30);
+    connection.setLastSyncedAt(watermark);
+    when(connectionService.getFreshAccessToken(connection)).thenReturn("access-token");
+    when(client.fetchWorkoutsSince(anyString(), any())).thenReturn(List.of());
+
+    syncer.syncConnection(connection);
+
+    assertThat(connection.getLastSyncedAt()).isEqualTo(watermark);
+  }
+
+  @Test
+  void clientFailureLeavesWatermark() {
+    LocalDateTime watermark = LocalDateTime.of(2026, 3, 20, 8, 30);
+    connection.setLastSyncedAt(watermark);
+    when(connectionService.getFreshAccessToken(connection)).thenReturn("access-token");
+    GoogleHealthApiException failure = new GoogleHealthApiException("read failed");
+    when(client.fetchWorkoutsSince(anyString(), any())).thenThrow(failure);
+
+    assertThatThrownBy(() -> syncer.syncConnection(connection)).isSameAs(failure);
+
+    verify(connectionRepository, never()).save(any());
+    assertThat(connection.getLastSyncedAt()).isEqualTo(watermark);
   }
 }

@@ -32,6 +32,18 @@ class GoogleHealthOAuthServiceTest {
   }
 
   @Test
+  void consentUrlRequestsHealthScopes() {
+    String url = service.buildAuthorizationUrl(UUID.randomUUID());
+
+    assertThat(url)
+        .contains(
+            "https://www.googleapis.com/auth/googlehealth.activity_and_fitness.readonly",
+            "https://www.googleapis.com/auth/googlehealth.health_metrics_and_measurements.readonly",
+            "https://www.googleapis.com/auth/googlehealth.sleep.readonly")
+        .doesNotContain("health.location.read");
+  }
+
+  @Test
   void stateRoundTripsToTheIssuingUser() {
     UUID userId = UUID.randomUUID();
     assertThat(service.consumeStateToUserId(issueStateFor(userId))).isEqualTo(userId);

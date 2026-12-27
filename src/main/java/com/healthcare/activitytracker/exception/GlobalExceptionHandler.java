@@ -174,6 +174,19 @@ public class GlobalExceptionHandler {
         status == null ? HttpStatus.INTERNAL_SERVER_ERROR : status, ex.getReason());
   }
 
+  /**
+   * Google refused or failed a read made on the caller's behalf, so the fault is upstream: 502. The
+   * exception message describes our request to Google and is logged, not returned.
+   */
+  @ExceptionHandler(GoogleHealthApiException.class)
+  public ResponseEntity<Map<String, Object>> handleGoogleHealthApi(GoogleHealthApiException ex) {
+    log.warn("Google Health read failed: {}", ex.getMessage());
+    return buildResponse(
+        HttpStatus.BAD_GATEWAY,
+        "Google Health could not be read. Check that the Google Health API is enabled for your"
+            + " Cloud project, then try again.");
+  }
+
   @ExceptionHandler(Exception.class)
   public ResponseEntity<Map<String, Object>> handleGeneral(Exception ex) {
     log.error("Unhandled exception", ex);
