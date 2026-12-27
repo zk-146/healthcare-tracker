@@ -5,6 +5,7 @@ import com.healthcare.activitytracker.model.dto.ProfileResponse;
 import com.healthcare.activitytracker.model.dto.ProfileUpdateRequest;
 import com.healthcare.activitytracker.model.entity.User;
 import com.healthcare.activitytracker.repository.ActivityRepository;
+import com.healthcare.activitytracker.repository.DailyHealthMetricsRepository;
 import com.healthcare.activitytracker.repository.DeepSeekConnectionRepository;
 import com.healthcare.activitytracker.repository.RefreshTokenRepository;
 import com.healthcare.activitytracker.repository.StreakMilestoneRepository;
@@ -25,18 +26,21 @@ public class ProfileService {
   private final RefreshTokenRepository refreshTokenRepository;
   private final StreakMilestoneRepository streakMilestoneRepository;
   private final DeepSeekConnectionRepository deepSeekConnectionRepository;
+  private final DailyHealthMetricsRepository dailyHealthMetricsRepository;
 
   public ProfileService(
       UserRepository userRepository,
       ActivityRepository activityRepository,
       RefreshTokenRepository refreshTokenRepository,
       StreakMilestoneRepository streakMilestoneRepository,
-      DeepSeekConnectionRepository deepSeekConnectionRepository) {
+      DeepSeekConnectionRepository deepSeekConnectionRepository,
+      DailyHealthMetricsRepository dailyHealthMetricsRepository) {
     this.userRepository = userRepository;
     this.activityRepository = activityRepository;
     this.refreshTokenRepository = refreshTokenRepository;
     this.streakMilestoneRepository = streakMilestoneRepository;
     this.deepSeekConnectionRepository = deepSeekConnectionRepository;
+    this.dailyHealthMetricsRepository = dailyHealthMetricsRepository;
   }
 
   /**
@@ -85,7 +89,8 @@ public class ProfileService {
 
   /**
    * Permanently deletes the user's account and all associated data: activities, refresh tokens,
-   * streak milestones, and any DeepSeek connection. Irreversible (GDPR/right-to-erasure).
+   * streak milestones, daily health metrics, and any DeepSeek connection. Irreversible
+   * (GDPR/right-to-erasure).
    *
    * @param userId the authenticated user's ID
    * @throws com.healthcare.activitytracker.exception.ResourceNotFoundException if the user does not
@@ -106,6 +111,7 @@ public class ProfileService {
     // DeepSeekConnection is new as of this change, so its own FK would otherwise turn every
     // account deletion for a user with a saved key into a constraint-violation 500.
     deepSeekConnectionRepository.deleteAllByUserId(userId);
+    dailyHealthMetricsRepository.deleteAllByUserId(userId);
     userRepository.delete(user);
 
     log.info(

@@ -5,6 +5,7 @@ import com.healthcare.activitytracker.repository.ActivityRepository;
 import com.healthcare.activitytracker.repository.projection.ActivityTypeSummaryProjection;
 import com.healthcare.activitytracker.repository.projection.DistanceStepsProjection;
 import com.healthcare.activitytracker.repository.projection.SourceCountProjection;
+import com.healthcare.activitytracker.validation.DateRanges;
 import java.time.*;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
@@ -42,14 +43,7 @@ public class SummaryService {
    */
   @Transactional(readOnly = true)
   public SummaryResponse getSummary(UUID userId, LocalDate from, LocalDate to, ZoneId zone) {
-    long rangeDays = ChronoUnit.DAYS.between(from, to);
-    if (rangeDays < 0) {
-      throw new IllegalArgumentException("'from' date must not be after 'to' date");
-    }
-    if (rangeDays > maxRangeDays) {
-      throw new IllegalArgumentException(
-          "Date range cannot exceed " + maxRangeDays + " days (requested " + rangeDays + ")");
-    }
+    DateRanges.requireValid(from, to, maxRangeDays);
     LocalDateTime fromDt = from.atStartOfDay();
     LocalDateTime toDt = to.atTime(LocalTime.MAX);
 
