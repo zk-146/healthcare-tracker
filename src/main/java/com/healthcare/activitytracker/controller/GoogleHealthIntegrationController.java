@@ -90,7 +90,7 @@ public class GoogleHealthIntegrationController {
     if (error != null) {
       return ResponseEntity.badRequest()
           .contentType(MediaType.TEXT_PLAIN)
-          .body("Authorization failed: " + error);
+          .body("Google did not approve the connection. Go back to the app and try again.");
     }
     List<String> missingScopes = connectionService.completeConnection(code, state);
     return ResponseEntity.ok()

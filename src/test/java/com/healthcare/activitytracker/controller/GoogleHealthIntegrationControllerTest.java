@@ -160,11 +160,14 @@ class GoogleHealthIntegrationControllerTest {
     when(properties.isEnabled()).thenReturn(true);
 
     mockMvc
-        .perform(get("/api/v1/integrations/google-health/callback").param("error", "access_denied"))
+        .perform(
+            get("/api/v1/integrations/google-health/callback")
+                .param("error", "any text from the link"))
         .andExpect(status().isBadRequest())
         .andExpect(
             org.springframework.test.web.servlet.result.MockMvcResultMatchers.content()
-                .string("Authorization failed: access_denied"));
+                .string(
+                    "Google did not approve the connection. Go back to the app and try again."));
   }
 
   @Test
