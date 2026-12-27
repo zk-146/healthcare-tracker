@@ -232,6 +232,11 @@ body {
   white-space: nowrap;
 }
 
+/* Low and High stay on the right when they wrap onto their own line. */
+.trend-figures > span:last-child {
+  margin-left: auto;
+}
+
 .trend-latest {
   margin-right: 4px;
   font-size: 20px;

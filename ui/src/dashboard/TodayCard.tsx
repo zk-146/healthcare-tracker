@@ -6,7 +6,6 @@ import {
   latestValue,
   mainSleepByDay,
   seriesFor,
-  sleepSeries,
   type MetricKey,
 } from '../lib/metrics';
 import { Card } from '../ui/Card';
@@ -54,8 +53,16 @@ export function TodayCard({ days, nights, dayKeys, today }: TodayCardProps) {
   });
 
   const sleepByDay = mainSleepByDay(nights ?? []);
-  const latestSleep = latestValue(sleepSeries(nights ?? [], dayKeys));
-  const hasTiles = stats.length > 0 || latestSleep !== null;
+  // The newest day whose main sleep has a known length.
+  const latestSleep = dayKeys
+    .flatMap((dayKey) => {
+      const night = sleepByDay.get(dayKey);
+      return night === undefined || night.minutesAsleep === null
+        ? []
+        : [{ dayKey, night, minutesAsleep: night.minutesAsleep }];
+    })
+    .at(-1);
+  const hasTiles = stats.length > 0 || latestSleep !== undefined;
 
   // With a request still out or failed, we cannot say that there is no data.
   if (!hasTiles && (days === null || nights === null)) {
@@ -65,10 +72,10 @@ export function TodayCard({ days, nights, dayKeys, today }: TodayCardProps) {
   return (
     <Card title="Today">
       {stats.length > 0 && <div className="stats-row today-stats">{stats}</div>}
-      {latestSleep !== null && latestSleep.value !== null && (
+      {latestSleep !== undefined && (
         <SleepTile
-          minutesAsleep={latestSleep.value}
-          night={sleepByDay.get(latestSleep.dayKey)!}
+          minutesAsleep={latestSleep.minutesAsleep}
+          night={latestSleep.night}
           note={dateNote(latestSleep.dayKey)}
         />
       )}

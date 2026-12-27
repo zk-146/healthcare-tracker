@@ -4,9 +4,15 @@ import { Card } from '../ui/Card';
 interface RecentDaysListProps {
   buckets: DayBucket[];
   limit?: number;
+  /** True when the figures cover workouts only, not whole days. */
+  workoutsOnly?: boolean;
 }
 
-export function RecentDaysList({ buckets, limit = 5 }: RecentDaysListProps) {
+export function RecentDaysList({
+  buckets,
+  limit = 5,
+  workoutsOnly = false,
+}: RecentDaysListProps) {
   const populated = buckets
     .filter((bucket) => bucket.activityCount > 0)
     .slice()
@@ -14,7 +20,7 @@ export function RecentDaysList({ buckets, limit = 5 }: RecentDaysListProps) {
     .slice(0, limit);
 
   return (
-    <Card title="Recent days">
+    <Card title={workoutsOnly ? 'Workouts, recent days' : 'Recent days'}>
       {populated.length === 0 ? (
         <p className="empty-note">No days recorded in this window.</p>
       ) : (

@@ -3,14 +3,16 @@ import { Card } from '../ui/Card';
 
 interface SevenDayChartProps {
   buckets: DayBucket[];
+  /** True when the figures cover workouts only, not whole days. */
+  workoutsOnly?: boolean;
 }
 
-export function SevenDayChart({ buckets }: SevenDayChartProps) {
+export function SevenDayChart({ buckets, workoutsOnly = false }: SevenDayChartProps) {
   const window = totals(buckets);
   const peak = Math.max(...buckets.map((b) => b.steps), 1);
 
   return (
-    <Card title="Last 7 days">
+    <Card title={workoutsOnly ? 'Workouts, last 7 days' : 'Last 7 days'}>
       <div className="chart">
         {buckets.map((bucket) => (
           <div

@@ -4,9 +4,11 @@ import { Stat } from '../ui/Stat';
 
 interface LatestDayCardProps {
   bucket: DayBucket | null;
+  /** True when the figures cover workouts only, not the whole day. */
+  workoutsOnly?: boolean;
 }
 
-export function LatestDayCard({ bucket }: LatestDayCardProps) {
+export function LatestDayCard({ bucket, workoutsOnly = false }: LatestDayCardProps) {
   if (bucket === null) {
     return (
       <Card title="Latest day">
@@ -17,8 +19,10 @@ export function LatestDayCard({ bucket }: LatestDayCardProps) {
     );
   }
 
+  const day = formatDayLabel(bucket.dayKey);
+
   return (
-    <Card title={formatDayLabel(bucket.dayKey)}>
+    <Card title={workoutsOnly ? `Workouts, ${day}` : day}>
       <div className="stats-row">
         <Stat value={bucket.steps.toLocaleString()} label="steps" />
         <Stat value={bucket.distanceKm.toFixed(1)} label="km" />

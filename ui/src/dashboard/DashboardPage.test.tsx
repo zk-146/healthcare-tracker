@@ -125,16 +125,18 @@ describe('DashboardPage', () => {
     [
       'sleep',
       { '/api/v1/health/sleep': new ApiError(500, { error: 'Sleep broke' }) },
+      'Sleep: ',
       '4,321',
       /^Steps, last 30 days/,
     ],
     [
       'daily health',
       { '/api/v1/health/daily': new ApiError(500, { error: 'Daily health broke' }) },
+      'Daily numbers: ',
       '7h 17m',
       /^Time asleep, last 30 days/,
     ],
-  ])('keeps the other numbers when the %s call fails', async (_name, failure, shown, chart) => {
+  ])('keeps the other numbers when the %s call fails', async (_name, failure, prefix, shown, chart) => {
     const api = apiReturning({
       '/api/v1/summary/daily': summary,
       '/api/v1/summary/weekly': summary,
@@ -153,9 +155,42 @@ describe('DashboardPage', () => {
     render(<DashboardPage api={api} today={today} />);
 
     expect(await screen.findByRole('img', { name: chart })).toBeInTheDocument();
-    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    expect(screen.getByRole('alert').textContent).toMatch(new RegExp(`^${prefix}`));
     expect(screen.getAllByText(shown).length).toBeGreaterThan(0);
-    expect(screen.queryByText(/no daily data/i)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [
+      'there are daily numbers',
+      dailyHealthRows,
+      ['Workouts, Sat 22 Aug', 'Workouts, last 7 days', 'Workouts, recent days'],
+    ],
+    ['there are no daily numbers', [], ['Sat 22 Aug', 'Last 7 days', 'Recent days']],
+    [
+      'the daily numbers call fails',
+      new ApiError(500, { error: 'Daily health broke' }),
+      ['Sat 22 Aug', 'Last 7 days', 'Recent days'],
+    ],
+  ])('titles the activity cards to match when %s', async (_name, daily, titles) => {
+    const api = apiReturning({
+      '/api/v1/summary/daily': summary,
+      '/api/v1/summary/weekly': summary,
+      '/api/v1/activities': activitiesPage,
+      '/api/v1/integrations/google-health/status': {
+        connected: false,
+        status: null,
+        lastSyncedAt: null,
+      },
+      '/api/v1/milestones': [],
+      '/api/v1/health/daily': daily,
+      '/api/v1/health/sleep': [],
+    });
+
+    render(<DashboardPage api={api} today={today} />);
+
+    for (const title of titles) {
+      expect(await screen.findByRole('heading', { name: title })).toBeInTheDocument();
+    }
   });
 
   it('keeps the rest of the page usable when the summary call fails', async () => {

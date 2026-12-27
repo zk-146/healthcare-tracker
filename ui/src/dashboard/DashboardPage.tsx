@@ -69,6 +69,9 @@ export function DashboardPage({ api, today = new Date() }: DashboardPageProps) {
 
   const days = dailyHealth.state === 'ready' ? dailyHealth.value : null;
   const nights = sleep.state === 'ready' ? sleep.value : null;
+  // Daily rows are whole-day totals, so beside them the activity cards must say they count only
+  // workouts. Without them the activity rows may be imported whole days, and the titles stay.
+  const workoutsOnly = days !== null && days.length > 0;
 
   const lookbackBuckets: DayBucket[] =
     activities.state === 'ready' ? bucketByDay(activities.value, lookbackKeys) : [];
@@ -97,7 +100,9 @@ export function DashboardPage({ api, today = new Date() }: DashboardPageProps) {
         <Skeleton height={120} />
       ) : (
         <>
-          {dailyHealth.state === 'error' && <ErrorNote message={dailyHealth.message} />}
+          {dailyHealth.state === 'error' && (
+            <ErrorNote message={`Daily numbers: ${dailyHealth.message}`} />
+          )}
           {sleep.state === 'error' && <ErrorNote message={`Sleep: ${sleep.message}`} />}
           <TodayCard days={days} nights={nights} dayKeys={lookbackKeys} today={today} />
         </>
@@ -107,9 +112,9 @@ export function DashboardPage({ api, today = new Date() }: DashboardPageProps) {
       {activities.state === 'error' && <ErrorNote message={activities.message} />}
       {activities.state === 'ready' && (
         <>
-          <LatestDayCard bucket={latestBucket} />
-          <SevenDayChart buckets={chartBuckets} />
-          <RecentDaysList buckets={chartBuckets} />
+          <LatestDayCard bucket={latestBucket} workoutsOnly={workoutsOnly} />
+          <SevenDayChart buckets={chartBuckets} workoutsOnly={workoutsOnly} />
+          <RecentDaysList buckets={chartBuckets} workoutsOnly={workoutsOnly} />
         </>
       )}
 
