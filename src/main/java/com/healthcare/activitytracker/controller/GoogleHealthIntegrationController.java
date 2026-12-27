@@ -28,7 +28,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Endpoints for linking the owner's Fitbit (Charge 6) account via the Google Health API.
+ * Endpoints for linking the owner's Fitbit Air account via the Google Health API.
  *
  * <p>Flow: {@code GET /connect} returns the Google consent URL → the owner approves in a browser →
  * Google redirects to {@code GET /callback}, which stores the tokens. The callback is the only

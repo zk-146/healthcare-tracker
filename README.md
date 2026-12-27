@@ -45,8 +45,11 @@ Start the app, or restart it if it is already running:
 docker compose up --build
 ```
 
-Open <http://localhost:8080>, sign in and press **Connect watch**. Approve access to all three kinds
-of data on Google's page.
+This also starts an `ollama` service that needs an NVIDIA GPU and downloads a model of about 9 GB.
+
+Open <http://localhost:8080>, register (first time) or sign in, and press **Connect watch**. Approve
+access to all three kinds of data on Google's page. After approving, go back to the app and reload
+the page. Data appears after the next hourly sync.
 
 ### Reconnecting
 

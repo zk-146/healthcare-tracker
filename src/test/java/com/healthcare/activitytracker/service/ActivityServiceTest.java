@@ -14,6 +14,7 @@ import com.healthcare.activitytracker.model.entity.User;
 import com.healthcare.activitytracker.model.enums.ActivitySource;
 import com.healthcare.activitytracker.model.enums.ActivityType;
 import com.healthcare.activitytracker.repository.ActivityRepository;
+import com.healthcare.activitytracker.repository.DismissedImportRepository;
 import com.healthcare.activitytracker.repository.UserRepository;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
@@ -36,6 +37,7 @@ class ActivityServiceTest {
   @Mock private ActivityRepository activityRepository;
   @Mock private UserRepository userRepository;
   @Mock private ActivityEventPublisher activityEventPublisher;
+  @Mock private DismissedImportRepository dismissedImportRepository;
 
   private final ActivityTypeMapper activityTypeMapper = new ActivityTypeMapper();
 
@@ -52,7 +54,8 @@ class ActivityServiceTest {
             userRepository,
             activityEventPublisher,
             activityTypeMapper,
-            new CalorieEstimator());
+            new CalorieEstimator(),
+            dismissedImportRepository);
     // Inject maxPageSize (normally set by @Value) so PageRequest.of() doesn't get size 0
     java.lang.reflect.Field f = ActivityService.class.getDeclaredField("maxPageSize");
     f.setAccessible(true);

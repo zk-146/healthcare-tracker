@@ -12,7 +12,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
 /**
- * Periodically pulls new Fitbit Charge 6 workouts from the Google Health API and imports them as
+ * Periodically pulls new Fitbit Air workouts from the Google Health API and imports them as
  * activities. For a single personal user we poll on a fixed delay rather than running a public
  * webhook receiver, so the app needs no inbound network exposure.
  *
