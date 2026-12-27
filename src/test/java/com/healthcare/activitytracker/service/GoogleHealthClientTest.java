@@ -3,17 +3,22 @@ package com.healthcare.activitytracker.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.healthcare.activitytracker.config.GoogleHealthProperties;
 import com.healthcare.activitytracker.exception.GoogleHealthApiException;
+import com.healthcare.activitytracker.model.integration.DailyMetric;
 import com.healthcare.activitytracker.model.integration.ImportedWorkout;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.io.UncheckedIOException;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -28,6 +33,8 @@ class GoogleHealthClientTest {
 
   private static final LocalDateTime SINCE = LocalDateTime.of(2026, 12, 21, 10, 0);
 
+  private static final LocalDate DAY = LocalDate.of(2026, 12, 20);
+
   private static final String RECORD =
       """
       {"name":"users/1/dataTypes/exercise/dataPoints/a1",
@@ -40,6 +47,8 @@ class GoogleHealthClientTest {
   private HttpServer server;
   private final List<URI> requests = new CopyOnWriteArrayList<>();
   private final List<String> authorizations = new CopyOnWriteArrayList<>();
+  private final List<String> methods = new CopyOnWriteArrayList<>();
+  private final List<String> requestBodies = new CopyOnWriteArrayList<>();
   private final List<String> responses = new ArrayList<>();
   private volatile int responseStatus = 200;
 
@@ -51,6 +60,9 @@ class GoogleHealthClientTest {
         exchange -> {
           requests.add(exchange.getRequestURI());
           authorizations.add(exchange.getRequestHeaders().getFirst("Authorization"));
+          methods.add(exchange.getRequestMethod());
+          requestBodies.add(
+              new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
           // The last queued response repeats for any further request.
           String response = responses.get(Math.min(requests.size(), responses.size()) - 1);
           byte[] body = response.getBytes(StandardCharsets.UTF_8);
@@ -77,6 +89,37 @@ class GoogleHealthClientTest {
   private List<ImportedWorkout> fetch(String... pages) {
     responses.addAll(List.of(pages));
     return client().fetchWorkoutsSince("t", SINCE);
+  }
+
+  private Map<LocalDate, JsonNode> fetchDaily(
+      DailyMetric metric, LocalDate from, LocalDate toExclusive, String... pages) {
+    responses.addAll(List.of(pages));
+    return client().fetchDaily("t", metric, from, toExclusive);
+  }
+
+  private static JsonNode json(String text) {
+    try {
+      return new ObjectMapper().readTree(text);
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
+  }
+
+  /** A roll-up request body for one day per bucket over {@code [from, toExclusive)}. */
+  private static JsonNode rollUpBody(LocalDate from, LocalDate toExclusive) {
+    return json(
+        """
+        {"range":{"start":{"date":{"year":%d,"month":%d,"day":%d}},
+                  "end":{"date":{"year":%d,"month":%d,"day":%d}}},
+         "windowSizeDays":1}
+        """
+            .formatted(
+                from.getYear(),
+                from.getMonthValue(),
+                from.getDayOfMonth(),
+                toExclusive.getYear(),
+                toExclusive.getMonthValue(),
+                toExclusive.getDayOfMonth()));
   }
 
   private static String page(String... records) {
@@ -194,6 +237,37 @@ class GoogleHealthClientTest {
   }
 
   @Test
+  void nonNumericStringIsNull() {
+    String record =
+        """
+        {"exercise":{"interval":{"startTime":"2026-12-20T03:00:00Z"},
+         "metricsSummary":{"caloriesKcal":"lots","steps":""}}}
+        """;
+
+    ImportedWorkout workout = fetch(page(record)).get(0);
+
+    assertThat(workout.getCaloriesBurned()).isNull();
+    assertThat(workout.getSteps()).isNull();
+  }
+
+  @Test
+  void nonFiniteNumberIsNull() {
+    String record =
+        """
+        {"exercise":{"interval":{"startTime":"2026-12-20T03:00:00Z"},
+         "metricsSummary":{"distanceMillimeters":"Infinity","caloriesKcal":"NaN",
+          "averageHeartRateBeatsPerMinute":"-Infinity","steps":"NaN"}}}
+        """;
+
+    ImportedWorkout workout = fetch(page(record)).get(0);
+
+    assertThat(workout.getDistanceKm()).isNull();
+    assertThat(workout.getCaloriesBurned()).isNull();
+    assertThat(workout.getHeartRateAvg()).isNull();
+    assertThat(workout.getSteps()).isNull();
+  }
+
+  @Test
   void httpErrorThrows() {
     responseStatus = 403;
 
@@ -229,6 +303,128 @@ class GoogleHealthClientTest {
         .isInstanceOf(GoogleHealthApiException.class)
         .hasMessageContaining("transport")
         .hasMessageNotContaining("HTTP")
+        .hasNoCause();
+  }
+
+  @Test
+  void rollsUpByCivilDay() {
+    String response =
+        """
+        {"rollupDataPoints":[
+          {"civilStartTime":{"date":{"year":2026,"month":12,"day":20}},"steps":{"countSum":"4000"}},
+          {"civilStartTime":{"date":{"year":2026,"month":12,"day":21}},"steps":{"countSum":"0"}},
+          {"civilStartTime":{"date":{"year":2026,"month":12,"day":22}}},
+          {"steps":{"countSum":"9"}}]}
+        """;
+
+    Map<LocalDate, JsonNode> days = fetchDaily(DailyMetric.STEPS, DAY, DAY.plusDays(3), response);
+
+    assertThat(days)
+        .containsOnly(
+            Map.entry(DAY, json("{\"countSum\":\"4000\"}")),
+            Map.entry(DAY.plusDays(1), json("{\"countSum\":\"0\"}")));
+    assertThat(methods).containsExactly("POST");
+    assertThat(requests.get(0).getPath())
+        .isEqualTo("/v4/users/me/dataTypes/steps/dataPoints:dailyRollUp");
+    assertThat(json(requestBodies.get(0))).isEqualTo(rollUpBody(DAY, DAY.plusDays(3)));
+    assertThat(authorizations).containsExactly("Bearer t");
+  }
+
+  @Test
+  void splitsHeartRateRollUpIntoFourteenDayRequests() {
+    fetchDaily(DailyMetric.HEART_RATE, DAY, DAY.plusDays(32), "{}");
+
+    assertThat(requestBodies)
+        .extracting(GoogleHealthClientTest::json)
+        .containsExactly(
+            rollUpBody(DAY, DAY.plusDays(14)),
+            rollUpBody(DAY.plusDays(14), DAY.plusDays(28)),
+            rollUpBody(DAY.plusDays(28), DAY.plusDays(32)));
+  }
+
+  @Test
+  void splitsTotalCaloriesRollUpIntoFourteenDayRequests() {
+    fetchDaily(DailyMetric.TOTAL_CALORIES, DAY, DAY.plusDays(15), "{}");
+
+    assertThat(requests).hasSize(2);
+  }
+
+  @Test
+  void splitsOtherRollUpsIntoNinetyDayRequests() {
+    fetchDaily(DailyMetric.DISTANCE, DAY, DAY.plusDays(91), "{}");
+
+    assertThat(requestBodies)
+        .extracting(GoogleHealthClientTest::json)
+        .containsExactly(
+            rollUpBody(DAY, DAY.plusDays(90)), rollUpBody(DAY.plusDays(90), DAY.plusDays(91)));
+  }
+
+  @Test
+  void followsRollUpPages() {
+    String first =
+        """
+        {"rollupDataPoints":[
+          {"civilStartTime":{"date":{"year":2026,"month":12,"day":20}},"steps":{"countSum":"1"}}],
+         "nextPageToken":"p2"}
+        """;
+    String second =
+        """
+        {"rollupDataPoints":[
+          {"civilStartTime":{"date":{"year":2026,"month":12,"day":21}},"steps":{"countSum":"2"}}]}
+        """;
+
+    Map<LocalDate, JsonNode> days =
+        fetchDaily(DailyMetric.STEPS, DAY, DAY.plusDays(2), first, second);
+
+    assertThat(days).containsOnlyKeys(DAY, DAY.plusDays(1));
+    ObjectNode expected = (ObjectNode) rollUpBody(DAY, DAY.plusDays(2));
+    assertThat(json(requestBodies.get(0))).isEqualTo(expected);
+    assertThat(json(requestBodies.get(1))).isEqualTo(expected.put("pageToken", "p2"));
+  }
+
+  @Test
+  void listsDailySummariesByDate() {
+    String first =
+        """
+        {"dataPoints":[
+          {"dailyRestingHeartRate":{"date":{"year":2026,"month":12,"day":21},"beatsPerMinute":"58"}},
+          {"dailyRestingHeartRate":{"beatsPerMinute":"70"}}],
+         "nextPageToken":"p2"}
+        """;
+    String second =
+        """
+        {"dataPoints":[
+          {"dailyRestingHeartRate":{"date":{"year":2026,"month":12,"day":21},"beatsPerMinute":"61"}},
+          {"dailyRestingHeartRate":{"date":{"year":2026,"month":12,"day":20},"beatsPerMinute":"60"}}]}
+        """;
+
+    Map<LocalDate, JsonNode> days =
+        fetchDaily(DailyMetric.RESTING_HEART_RATE, DAY, DAY.plusDays(2), first, second);
+
+    assertThat(days).containsOnlyKeys(DAY, DAY.plusDays(1));
+    assertThat(days.get(DAY.plusDays(1)).path("beatsPerMinute").asText()).isEqualTo("58");
+    assertThat(methods).containsOnly("GET");
+    assertThat(requests.get(0).getPath())
+        .isEqualTo("/v4/users/me/dataTypes/daily-resting-heart-rate/dataPoints");
+    assertThat(query(requests.get(0)))
+        .containsOnly(
+            Map.entry(
+                "filter",
+                "daily_resting_heart_rate.date >= \"2026-12-20\""
+                    + " AND daily_resting_heart_rate.date < \"2026-12-22\""));
+  }
+
+  @Test
+  void rollUpHttpErrorThrows() {
+    responseStatus = 403;
+
+    assertThatThrownBy(
+            () ->
+                fetchDaily(DailyMetric.STEPS, DAY, DAY.plusDays(1), "{\"error\":\"secret-body\"}"))
+        .isInstanceOf(GoogleHealthApiException.class)
+        .hasMessageContaining("steps")
+        .hasMessageContaining("HTTP 403")
+        .hasMessageNotContaining("secret-body")
         .hasNoCause();
   }
 }

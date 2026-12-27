@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -22,6 +23,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -32,6 +34,7 @@ class GoogleHealthConnectionSyncerTest {
   @Mock private GoogleHealthConnectionService connectionService;
   @Mock private GoogleHealthClient client;
   @Mock private ActivityService activityService;
+  @Mock private GoogleHealthDailySyncer dailySyncer;
 
   private final GoogleHealthProperties properties = new GoogleHealthProperties();
   private GoogleHealthConnectionSyncer syncer;
@@ -44,7 +47,12 @@ class GoogleHealthConnectionSyncerTest {
     properties.setInitialBackfillDays(30);
     syncer =
         new GoogleHealthConnectionSyncer(
-            connectionRepository, connectionService, client, activityService, properties);
+            connectionRepository,
+            connectionService,
+            client,
+            activityService,
+            dailySyncer,
+            properties);
 
     User user = User.builder().id(userId).email("o@example.com").build();
     connection = GoogleHealthConnection.builder().id(UUID.randomUUID()).user(user).build();
@@ -68,6 +76,20 @@ class GoogleHealthConnectionSyncerTest {
         ArgumentCaptor.forClass(GoogleHealthConnection.class);
     verify(connectionRepository).save(captor.capture());
     assertThat(captor.getValue().getLastSyncedAt()).isEqualTo(start);
+  }
+
+  @Test
+  void syncsDailyMetricsAfterWorkouts() {
+    when(connectionService.getFreshAccessToken(connection)).thenReturn("access-token");
+    ImportedWorkout workout =
+        ImportedWorkout.builder().externalId("rec-1").startedAt(LocalDateTime.now()).build();
+    when(client.fetchWorkoutsSince(anyString(), any())).thenReturn(List.of(workout));
+
+    syncer.syncConnection(connection);
+
+    InOrder order = inOrder(activityService, dailySyncer);
+    order.verify(activityService).importWorkout(userId, workout, "fitbit-air");
+    order.verify(dailySyncer).sync(connection, "access-token");
   }
 
   @Test

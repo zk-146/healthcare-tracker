@@ -3,19 +3,27 @@ package com.healthcare.activitytracker.service;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.healthcare.activitytracker.config.GoogleHealthProperties;
 import com.healthcare.activitytracker.exception.GoogleHealthApiException;
+import com.healthcare.activitytracker.model.integration.DailyMetric;
 import com.healthcare.activitytracker.model.integration.ImportedWorkout;
 import com.healthcare.activitytracker.util.RestClientFactory;
+import java.time.DateTimeException;
 import java.time.Duration;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
@@ -74,6 +82,58 @@ public class GoogleHealthClient {
   }
 
   /**
+   * Fetches one metric for the days in {@code [from, toExclusive)}, in the user's local dates.
+   *
+   * @param accessToken a valid OAuth access token
+   * @return the value node of each date that has one
+   * @throws GoogleHealthApiException if the metric could not be read
+   */
+  Map<LocalDate, JsonNode> fetchDaily(
+      String accessToken, DailyMetric metric, LocalDate from, LocalDate toExclusive) {
+    return metric.isRolledUp()
+        ? rollUpDaily(accessToken, metric, from, toExclusive)
+        : listDaily(accessToken, metric, from, toExclusive);
+  }
+
+  private Map<LocalDate, JsonNode> rollUpDaily(
+      String accessToken, DailyMetric metric, LocalDate from, LocalDate toExclusive) {
+    Map<LocalDate, JsonNode> days = new LinkedHashMap<>();
+    for (LocalDate start = from;
+        start.isBefore(toExclusive);
+        start = start.plusDays(metric.getMaxRollUpDays())) {
+      LocalDate end = start.plusDays(metric.getMaxRollUpDays());
+      if (end.isAfter(toExclusive)) {
+        end = toExclusive;
+      }
+      for (JsonNode point : rollUp(accessToken, metric.getDataType(), start, end)) {
+        putDay(days, point.path("civilStartTime").path("date"), point.path(metric.getValueField()));
+      }
+    }
+    return days;
+  }
+
+  private Map<LocalDate, JsonNode> listDaily(
+      String accessToken, DailyMetric metric, LocalDate from, LocalDate toExclusive) {
+    String field = metric.getDataType().replace('-', '_') + ".date";
+    String filter = field + " >= \"" + from + "\" AND " + field + " < \"" + toExclusive + "\"";
+
+    Map<LocalDate, JsonNode> days = new LinkedHashMap<>();
+    for (JsonNode point : listDataPoints(accessToken, metric.getDataType(), filter)) {
+      JsonNode value = point.path(metric.getValueField());
+      putDay(days, value.path("date"), value);
+    }
+    return days;
+  }
+
+  /** Several sources can each report the same date; the first one listed wins. */
+  private static void putDay(Map<LocalDate, JsonNode> days, JsonNode date, JsonNode value) {
+    LocalDate day = parseDate(date);
+    if (day != null && value.isObject()) {
+      days.putIfAbsent(day, value);
+    }
+  }
+
+  /**
    * Lists every data point of one type that matches {@code filter}, following all result pages.
    *
    * @param accessToken a valid OAuth access token
@@ -82,36 +142,80 @@ public class GoogleHealthClient {
    * @throws GoogleHealthApiException if any page could not be read
    */
   List<JsonNode> listDataPoints(String accessToken, String dataType, String filter) {
-    List<JsonNode> dataPoints = new ArrayList<>();
+    return allPages(
+        dataType,
+        "dataPoints",
+        pageToken -> {
+          // A surplus URI variable is ignored, so pageToken is harmless when the template omits it.
+          String uri =
+              DATA_POINTS_PATH
+                  + "?filter={filter}"
+                  + (pageToken.isEmpty() ? "" : "&pageToken={pageToken}");
+          return send(
+              dataType, accessToken, restClient.get().uri(uri, dataType, filter, pageToken));
+        });
+  }
+
+  private List<JsonNode> rollUp(
+      String accessToken, String dataType, LocalDate from, LocalDate toExclusive) {
+    ObjectNode request = objectMapper.createObjectNode();
+    ObjectNode range = request.putObject("range");
+    putCivilDate(range.putObject("start"), from);
+    putCivilDate(range.putObject("end"), toExclusive);
+    request.put("windowSizeDays", 1);
+
+    return allPages(
+        dataType,
+        "rollupDataPoints",
+        pageToken -> {
+          if (!pageToken.isEmpty()) {
+            request.put("pageToken", pageToken);
+          }
+          return send(
+              dataType,
+              accessToken,
+              restClient
+                  .post()
+                  .uri(DATA_POINTS_PATH + ":dailyRollUp", dataType)
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .body(request.toString()));
+        });
+  }
+
+  private static void putCivilDate(ObjectNode civilDateTime, LocalDate date) {
+    civilDateTime
+        .putObject("date")
+        .put("year", date.getYear())
+        .put("month", date.getMonthValue())
+        .put("day", date.getDayOfMonth());
+  }
+
+  /**
+   * Collects the {@code arrayField} of every page, asking {@code fetchPage} for one page per token.
+   * The first token is empty.
+   */
+  private List<JsonNode> allPages(
+      String dataType, String arrayField, Function<String, JsonNode> fetchPage) {
+    List<JsonNode> items = new ArrayList<>();
     String pageToken = "";
     for (int page = 0; page < MAX_PAGES; page++) {
-      JsonNode response = fetchPage(accessToken, dataType, filter, pageToken);
-      response.path("dataPoints").forEach(dataPoints::add);
+      JsonNode response = fetchPage.apply(pageToken);
+      response.path(arrayField).forEach(items::add);
       pageToken = response.path("nextPageToken").asText("");
       if (pageToken.isEmpty()) {
-        return dataPoints;
+        return items;
       }
     }
     throw new GoogleHealthApiException(
         "Google Health " + dataType + " listing did not end after " + MAX_PAGES + " pages");
   }
 
-  private JsonNode fetchPage(String accessToken, String dataType, String filter, String pageToken) {
+  private JsonNode send(
+      String dataType, String accessToken, RestClient.RequestHeadersSpec<?> spec) {
     String request = "Google Health " + dataType + " request";
-    // A surplus URI variable is ignored, so pageToken is harmless when the template omits it.
-    String uri =
-        DATA_POINTS_PATH
-            + "?filter={filter}"
-            + (pageToken.isEmpty() ? "" : "&pageToken={pageToken}");
     String body;
     try {
-      body =
-          restClient
-              .get()
-              .uri(uri, dataType, filter, pageToken)
-              .header("Authorization", "Bearer " + accessToken)
-              .retrieve()
-              .body(String.class);
+      body = spec.header("Authorization", "Bearer " + accessToken).retrieve().body(String.class);
     } catch (RestClientResponseException e) {
       throw new GoogleHealthApiException(
           request + " failed with HTTP " + e.getStatusCode().value());
@@ -176,22 +280,36 @@ public class GoogleHealthClient {
     }
   }
 
-  /** Google sends int64 values as JSON strings, so both strings and numbers are accepted. */
-  private static Double doubleOrNull(JsonNode value) {
-    if (value.isNumber()) {
-      return value.asDouble();
+  /** Reads a {@code google.type.Date} object, or null if absent or not a full date. */
+  private static LocalDate parseDate(JsonNode date) {
+    int year = date.path("year").asInt();
+    if (year < 1) {
+      return null;
     }
-    if (value.isTextual()) {
+    try {
+      return LocalDate.of(year, date.path("month").asInt(), date.path("day").asInt());
+    } catch (DateTimeException e) {
+      return null;
+    }
+  }
+
+  /** Google sends int64 values as JSON strings, so both strings and numbers are accepted. */
+  static Double doubleOrNull(JsonNode value) {
+    Double number = null;
+    if (value.isNumber()) {
+      number = value.asDouble();
+    } else if (value.isTextual()) {
       try {
-        return Double.valueOf(value.asText());
+        number = Double.valueOf(value.asText());
       } catch (NumberFormatException e) {
         return null;
       }
     }
-    return null;
+    // NaN and Infinity are not measurements, and would turn into 0 or a huge int.
+    return number == null || !Double.isFinite(number) ? null : number;
   }
 
-  private static Integer intOrNull(JsonNode value) {
+  static Integer intOrNull(JsonNode value) {
     Double number = doubleOrNull(value);
     return number == null ? null : number.intValue();
   }

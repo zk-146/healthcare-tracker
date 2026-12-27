@@ -30,6 +30,7 @@ public class GoogleHealthConnectionSyncer {
   private final GoogleHealthConnectionService connectionService;
   private final GoogleHealthClient client;
   private final ActivityService activityService;
+  private final GoogleHealthDailySyncer dailySyncer;
   private final GoogleHealthProperties properties;
 
   public GoogleHealthConnectionSyncer(
@@ -37,18 +38,21 @@ public class GoogleHealthConnectionSyncer {
       GoogleHealthConnectionService connectionService,
       GoogleHealthClient client,
       ActivityService activityService,
+      GoogleHealthDailySyncer dailySyncer,
       GoogleHealthProperties properties) {
     this.connectionRepository = connectionRepository;
     this.connectionService = connectionService;
     this.client = client;
     this.activityService = activityService;
+    this.dailySyncer = dailySyncer;
     this.properties = properties;
   }
 
   /**
    * Fetches workouts, imports the new ones, then advances the watermark to the latest workout
-   * start. Each sync after the first also re-reads the {@code resyncDays} before the watermark, so
-   * that workouts uploaded late are not missed; imports are idempotent, so the overlap is safe.
+   * start, and finally syncs the daily metrics. Each sync after the first also re-reads the {@code
+   * resyncDays} before the watermark, so that workouts uploaded late are not missed; imports are
+   * idempotent, so the overlap is safe.
    *
    * <p>{@code noRollbackFor}: when the refresh token is revoked, {@code getFreshAccessToken} joins
    * this transaction, marks the connection {@code NEEDS_RECONNECT} and throws. Rolling back here
@@ -86,6 +90,7 @@ public class GoogleHealthConnectionSyncer {
     connection.setLastSyncedAt(maxStart);
     connectionRepository.save(connection);
     log.info("Google Health sync for user {}: {} new activities imported", userId, imported);
+    dailySyncer.sync(connection, accessToken);
     return imported;
   }
 }
