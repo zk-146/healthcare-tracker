@@ -1,9 +1,12 @@
 package com.healthcare.activitytracker.service;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.healthcare.activitytracker.config.GoogleHealthProperties;
+import com.healthcare.activitytracker.exception.GoogleHealthApiException;
 import com.healthcare.activitytracker.model.integration.ImportedWorkout;
+import com.healthcare.activitytracker.util.RestClientFactory;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
@@ -15,149 +18,181 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
-import org.springframework.web.util.UriComponentsBuilder;
+import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestClientResponseException;
 
 /**
- * Thin REST client that reads workout/exercise records from the Google Health API and converts them
- * into provider-neutral {@link ImportedWorkout} objects.
+ * REST client for the <a href="https://developers.google.com/health">Google Health API</a> (v4).
+ * This is the only class that knows the wire format; everything else works with provider-neutral
+ * objects such as {@link ImportedWorkout}.
  *
- * <p><b>Wire format:</b> all assumptions about the Google Health JSON layout are confined to the
- * constants and {@link #toWorkout(JsonNode)} method below. The exact endpoint path and field names
- * should be confirmed against the live Google Health API specification once the Google Cloud
- * project is set up — the surrounding OAuth, scheduling, mapping and persistence code does not
- * depend on those details. Parsing is deliberately defensive so an unexpected/missing field yields
- * a null value rather than failing the whole sync.
+ * <p>A field that is missing or unreadable becomes null. A request that fails, or a response that
+ * is not a JSON object, throws {@link GoogleHealthApiException}.
  */
 @Service
 public class GoogleHealthClient {
 
   private static final Logger log = LoggerFactory.getLogger(GoogleHealthClient.class);
 
-  // --- Wire-format constants (confirm against live Google Health API spec) ---
-  private static final String EXERCISE_PATH = "/v4/exercise";
-  private static final String FIELD_RECORDS = "exerciseRecords";
-  private static final String FIELD_ID = "name";
-  private static final String FIELD_TYPE = "exerciseType";
-  private static final String FIELD_START = "startTime";
-  private static final String FIELD_END = "endTime";
-  private static final String FIELD_DISTANCE_M = "distanceMeters";
-  private static final String FIELD_CALORIES = "totalCalories";
-  private static final String FIELD_STEPS = "steps";
-  private static final String FIELD_HEART_RATE_AVG = "averageHeartRate";
-  // --------------------------------------------------------------------------
+  private static final String DATA_POINTS_PATH = "/v4/users/me/dataTypes/{dataType}/dataPoints";
+  private static final int CONNECT_TIMEOUT_MS = 5_000;
+  private static final int READ_TIMEOUT_MS = 30_000;
+  private static final int MAX_PAGES = 200;
 
-  private final GoogleHealthProperties properties;
   private final ObjectMapper objectMapper;
   private final RestClient restClient;
 
   public GoogleHealthClient(GoogleHealthProperties properties, ObjectMapper objectMapper) {
-    this.properties = properties;
     this.objectMapper = objectMapper;
-    this.restClient = RestClient.create();
+    this.restClient =
+        RestClientFactory.withTimeouts(
+            properties.getApiBaseUrl(), CONNECT_TIMEOUT_MS, READ_TIMEOUT_MS);
   }
 
   /**
-   * Fetches workouts that started at or after {@code since}.
+   * Fetches workouts that started on or after the day before {@code since}. The extra day covers
+   * users behind UTC, because the API filters on their local ("civil") time; the caller must
+   * therefore tolerate workouts it has already seen.
    *
    * @param accessToken a valid OAuth access token
    * @param since lower bound on workout start time
-   * @return the imported workouts (empty if none / on a parse-level issue)
+   * @return the imported workouts (empty if none)
+   * @throws GoogleHealthApiException if the workouts could not be read
    */
   public List<ImportedWorkout> fetchWorkoutsSince(String accessToken, LocalDateTime since) {
-    String uri =
-        UriComponentsBuilder.fromUriString(properties.getApiBaseUrl() + EXERCISE_PATH)
-            .queryParam("startTime", since.atOffset(ZoneOffset.UTC).toString())
-            .build()
-            .toUriString();
-
-    String response =
-        restClient
-            .get()
-            .uri(uri)
-            .header("Authorization", "Bearer " + accessToken)
-            .retrieve()
-            .body(String.class);
+    String filter =
+        "exercise.interval.civil_start_time >= \"" + since.toLocalDate().minusDays(1) + "\"";
 
     List<ImportedWorkout> workouts = new ArrayList<>();
-    try {
-      JsonNode root = objectMapper.readTree(response == null ? "{}" : response);
-      JsonNode records = root.path(FIELD_RECORDS);
-      if (records.isArray()) {
-        for (JsonNode record : records) {
-          ImportedWorkout workout = toWorkout(record);
-          if (workout != null) {
-            workouts.add(workout);
-          }
-        }
+    for (JsonNode dataPoint : listDataPoints(accessToken, "exercise", filter)) {
+      ImportedWorkout workout = toWorkout(dataPoint);
+      if (workout != null) {
+        workouts.add(workout);
       }
-    } catch (Exception e) {
-      log.error("Failed to parse Google Health response", e);
     }
     return workouts;
   }
 
-  private ImportedWorkout toWorkout(JsonNode record) {
-    LocalDateTime startedAt = parseTime(record.path(FIELD_START).asText(null));
-    LocalDateTime endedAt = parseTime(record.path(FIELD_END).asText(null));
+  /**
+   * Lists every data point of one type that matches {@code filter}, following all result pages.
+   *
+   * @param accessToken a valid OAuth access token
+   * @param dataType the data type as it appears in the URL, e.g. {@code exercise}
+   * @param filter an AIP-160 filter expression
+   * @throws GoogleHealthApiException if any page could not be read
+   */
+  List<JsonNode> listDataPoints(String accessToken, String dataType, String filter) {
+    List<JsonNode> dataPoints = new ArrayList<>();
+    String pageToken = "";
+    for (int page = 0; page < MAX_PAGES; page++) {
+      JsonNode response = fetchPage(accessToken, dataType, filter, pageToken);
+      response.path("dataPoints").forEach(dataPoints::add);
+      pageToken = response.path("nextPageToken").asText("");
+      if (pageToken.isEmpty()) {
+        return dataPoints;
+      }
+    }
+    throw new GoogleHealthApiException(
+        "Google Health " + dataType + " listing did not end after " + MAX_PAGES + " pages");
+  }
+
+  private JsonNode fetchPage(String accessToken, String dataType, String filter, String pageToken) {
+    String request = "Google Health " + dataType + " request";
+    // A surplus URI variable is ignored, so pageToken is harmless when the template omits it.
+    String uri =
+        DATA_POINTS_PATH
+            + "?filter={filter}"
+            + (pageToken.isEmpty() ? "" : "&pageToken={pageToken}");
+    String body;
+    try {
+      body =
+          restClient
+              .get()
+              .uri(uri, dataType, filter, pageToken)
+              .header("Authorization", "Bearer " + accessToken)
+              .retrieve()
+              .body(String.class);
+    } catch (RestClientResponseException e) {
+      throw new GoogleHealthApiException(
+          request + " failed with HTTP " + e.getStatusCode().value());
+    } catch (RestClientException e) {
+      Throwable failure = e.getCause() != null ? e.getCause() : e;
+      throw new GoogleHealthApiException(
+          request + " failed in transport: " + failure.getClass().getSimpleName());
+    }
+
+    JsonNode response = null;
+    try {
+      response = body == null ? null : objectMapper.readTree(body);
+    } catch (JsonProcessingException e) {
+      // Reported below; the parser's message quotes the body, so it is dropped.
+    }
+    if (response == null || !response.isObject()) {
+      throw new GoogleHealthApiException(request + " returned an unreadable response");
+    }
+    return response;
+  }
+
+  private ImportedWorkout toWorkout(JsonNode dataPoint) {
+    JsonNode exercise = dataPoint.path("exercise");
+    LocalDateTime startedAt = parseTime(exercise.path("interval").path("startTime"));
     if (startedAt == null) {
-      log.warn("Skipping exercise record without a start time: {}", record.path(FIELD_ID).asText());
+      log.warn("Skipping a Google Health exercise record without a readable start time");
       return null;
     }
+    LocalDateTime endedAt = parseTime(exercise.path("interval").path("endTime"));
+    JsonNode metrics = exercise.path("metricsSummary");
 
-    Integer durationMinutes = null;
-    if (endedAt != null) {
-      // parseTime normalises both ends to UTC, so anchor them there for the duration.
-      durationMinutes =
-          (int)
-              Duration.between(
-                      startedAt.toInstant(ZoneOffset.UTC), endedAt.toInstant(ZoneOffset.UTC))
-                  .toMinutes();
+    // Imports de-duplicate on the id, so a record without a name still needs a repeatable one.
+    String externalId = dataPoint.path("name").asText("");
+    if (externalId.isEmpty()) {
+      externalId = "google-health:" + startedAt;
     }
 
+    Double distanceMillimeters = doubleOrNull(metrics.path("distanceMillimeters"));
+
     return ImportedWorkout.builder()
-        .externalId(textOrNull(record, FIELD_ID))
-        .rawType(textOrNull(record, FIELD_TYPE))
+        .externalId(externalId)
+        .rawType(exercise.path("exerciseType").asText(null))
         .startedAt(startedAt)
         .endedAt(endedAt)
-        .durationMinutes(durationMinutes)
-        .distanceKm(metersToKm(doubleOrNull(record, FIELD_DISTANCE_M)))
-        .caloriesBurned(doubleOrNull(record, FIELD_CALORIES))
-        .heartRateAvg(intOrNull(record, FIELD_HEART_RATE_AVG))
-        .steps(intOrNull(record, FIELD_STEPS))
+        .durationMinutes(
+            endedAt == null ? null : (int) Duration.between(startedAt, endedAt).toMinutes())
+        .distanceKm(distanceMillimeters == null ? null : distanceMillimeters / 1_000_000.0)
+        .caloriesBurned(doubleOrNull(metrics.path("caloriesKcal")))
+        .heartRateAvg(intOrNull(metrics.path("averageHeartRateBeatsPerMinute")))
+        .steps(intOrNull(metrics.path("steps")))
         .build();
   }
 
-  private static LocalDateTime parseTime(String value) {
-    if (value == null || value.isBlank()) {
+  /** Reads an RFC 3339 timestamp as UTC, or null if absent or unreadable. */
+  private static LocalDateTime parseTime(JsonNode value) {
+    try {
+      return OffsetDateTime.parse(value.asText(""))
+          .withOffsetSameInstant(ZoneOffset.UTC)
+          .toLocalDateTime();
+    } catch (DateTimeParseException e) {
       return null;
     }
-    try {
-      return OffsetDateTime.parse(value).atZoneSameInstant(ZoneOffset.UTC).toLocalDateTime();
-    } catch (DateTimeParseException e) {
+  }
+
+  /** Google sends int64 values as JSON strings, so both strings and numbers are accepted. */
+  private static Double doubleOrNull(JsonNode value) {
+    if (value.isNumber()) {
+      return value.asDouble();
+    }
+    if (value.isTextual()) {
       try {
-        return LocalDateTime.parse(value);
-      } catch (DateTimeParseException ex) {
+        return Double.valueOf(value.asText());
+      } catch (NumberFormatException e) {
         return null;
       }
     }
+    return null;
   }
 
-  private static Double metersToKm(Double meters) {
-    return meters == null ? null : meters / 1000.0;
-  }
-
-  private static String textOrNull(JsonNode node, String field) {
-    JsonNode value = node.path(field);
-    return value.isMissingNode() || value.isNull() ? null : value.asText();
-  }
-
-  private static Double doubleOrNull(JsonNode node, String field) {
-    JsonNode value = node.path(field);
-    return value.isMissingNode() || value.isNull() || !value.isNumber() ? null : value.asDouble();
-  }
-
-  private static Integer intOrNull(JsonNode node, String field) {
-    JsonNode value = node.path(field);
-    return value.isMissingNode() || value.isNull() || !value.isNumber() ? null : value.asInt();
+  private static Integer intOrNull(JsonNode value) {
+    Double number = doubleOrNull(value);
+    return number == null ? null : number.intValue();
   }
 }
