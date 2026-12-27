@@ -19,6 +19,7 @@ import com.healthcare.activitytracker.model.integration.DailyMetric;
 import com.healthcare.activitytracker.model.integration.ImportedWorkout;
 import com.healthcare.activitytracker.repository.DailyHealthMetricsRepository;
 import com.healthcare.activitytracker.repository.GoogleHealthConnectionRepository;
+import com.healthcare.activitytracker.repository.SleepSessionRepository;
 import com.healthcare.activitytracker.repository.projection.NewestMetricDates;
 import java.time.Clock;
 import java.time.LocalDateTime;
@@ -40,6 +41,7 @@ class GoogleHealthConnectionSyncerTest {
   @Mock private GoogleHealthClient client;
   @Mock private ActivityService activityService;
   @Mock private GoogleHealthDailySyncer dailySyncer;
+  @Mock private GoogleHealthSleepSyncer sleepSyncer;
 
   private final GoogleHealthProperties properties = new GoogleHealthProperties();
   private GoogleHealthConnectionSyncer syncer;
@@ -57,6 +59,7 @@ class GoogleHealthConnectionSyncerTest {
             client,
             activityService,
             dailySyncer,
+            sleepSyncer,
             properties);
 
     User user = User.builder().id(userId).email("o@example.com").build();
@@ -84,7 +87,7 @@ class GoogleHealthConnectionSyncerTest {
   }
 
   @Test
-  void syncsDailyMetricsAfterWorkouts() {
+  void syncsDailyMetricsAndThenSleepAfterWorkouts() {
     when(connectionService.getFreshAccessToken(connection)).thenReturn("access-token");
     ImportedWorkout workout =
         ImportedWorkout.builder().externalId("rec-1").startedAt(LocalDateTime.now()).build();
@@ -92,9 +95,10 @@ class GoogleHealthConnectionSyncerTest {
 
     syncer.syncConnection(connection);
 
-    InOrder order = inOrder(activityService, dailySyncer);
+    InOrder order = inOrder(activityService, dailySyncer, sleepSyncer);
     order.verify(activityService).importWorkout(userId, workout, "fitbit-air");
     order.verify(dailySyncer).sync(connection, "access-token");
+    order.verify(sleepSyncer).sync(connection, "access-token");
   }
 
   @Test
@@ -109,6 +113,7 @@ class GoogleHealthConnectionSyncerTest {
             client,
             activityService,
             realDailySyncer,
+            sleepSyncer,
             properties);
     when(connectionService.getFreshAccessToken(connection)).thenReturn("access-token");
     LocalDateTime start = LocalDateTime.now().minusHours(2);
@@ -126,6 +131,35 @@ class GoogleHealthConnectionSyncerTest {
     verify(client, times(DailyMetric.values().length)).fetchDaily(anyString(), any(), any(), any());
     verify(connectionRepository).save(connection);
     assertThat(connection.getLastSyncedAt()).isEqualTo(start);
+  }
+
+  @Test
+  void failingSleepStillSavesWorkoutsAndDailyMetrics(@Mock SleepSessionRepository sleepRepository) {
+    GoogleHealthSleepSyncer realSleepSyncer =
+        new GoogleHealthSleepSyncer(client, sleepRepository, properties, Clock.systemUTC());
+    GoogleHealthConnectionSyncer syncerWithSleep =
+        new GoogleHealthConnectionSyncer(
+            connectionRepository,
+            connectionService,
+            client,
+            activityService,
+            dailySyncer,
+            realSleepSyncer,
+            properties);
+    when(connectionService.getFreshAccessToken(connection)).thenReturn("access-token");
+    ImportedWorkout workout =
+        ImportedWorkout.builder().externalId("rec-1").startedAt(LocalDateTime.now()).build();
+    when(client.fetchWorkoutsSince(anyString(), any())).thenReturn(List.of(workout));
+    when(activityService.importWorkout(eq(userId), eq(workout), anyString())).thenReturn(true);
+    when(client.fetchSleepSince(anyString(), any()))
+        .thenThrow(new GoogleHealthApiException("refused"));
+
+    int imported = syncerWithSleep.syncConnection(connection);
+
+    assertThat(imported).isEqualTo(1);
+    verify(dailySyncer).sync(connection, "access-token");
+    verify(connectionRepository).save(connection);
+    verify(sleepRepository, never()).saveAll(any());
   }
 
   @Test

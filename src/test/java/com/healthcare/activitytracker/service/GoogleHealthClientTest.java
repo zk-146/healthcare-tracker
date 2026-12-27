@@ -9,6 +9,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.healthcare.activitytracker.config.GoogleHealthProperties;
 import com.healthcare.activitytracker.exception.GoogleHealthApiException;
 import com.healthcare.activitytracker.model.integration.DailyMetric;
+import com.healthcare.activitytracker.model.integration.ImportedSleep;
 import com.healthcare.activitytracker.model.integration.ImportedWorkout;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
@@ -443,5 +444,134 @@ class GoogleHealthClientTest {
         .hasMessageContaining("HTTP 403")
         .hasMessageNotContaining("secret-body")
         .hasNoCause();
+  }
+
+  private static final String SLEEP =
+      """
+      {"name":"users/1/dataTypes/sleep/dataPoints/s1",
+       "sleep":{"type":"STAGES",
+        "interval":{"startTime":"2026-12-19T17:00:00Z","endTime":"2026-12-20T01:30:00Z",
+         "endUtcOffset":"19800s","civilEndTime":{"date":{"year":2026,"month":12,"day":20}}},
+        "metadata":{"mainSleep":true,"processed":true},
+        "summary":{"minutesAsleep":"452","minutesAwake":"58",
+         "stagesSummary":[{"type":"AWAKE","minutes":"57","count":"9"},
+          {"type":"LIGHT","minutes":"250"},{"type":"DEEP","minutes":"90"},
+          {"type":"REM","minutes":112}]}}}
+      """;
+
+  private List<ImportedSleep> fetchSleep(String... pages) {
+    responses.addAll(List.of(pages));
+    return client().fetchSleepSince("t", LocalDateTime.of(2026, 12, 20, 0, 0));
+  }
+
+  /** A sleep that ends at 20:00 UTC on the 19th, with {@code extra} added to its interval. */
+  private static String sleepEndingLateOnThe19th(String extra) {
+    return "{\"sleep\":{\"interval\":{\"startTime\":\"2026-12-19T12:00:00Z\","
+        + "\"endTime\":\"2026-12-19T20:00:00Z\""
+        + extra
+        + "}}}";
+  }
+
+  @Test
+  void asksForSleepByEndTimeWithoutADataSourceFamily() {
+    fetchSleep("{}");
+
+    assertThat(requests).hasSize(1);
+    assertThat(requests.get(0).getPath()).isEqualTo("/v4/users/me/dataTypes/sleep/dataPoints");
+    assertThat(query(requests.get(0)))
+        .containsOnly(Map.entry("filter", "sleep.interval.end_time >= \"2026-12-20T00:00:00Z\""));
+  }
+
+  @Test
+  void mapsSleep() {
+    assertThat(fetchSleep(page(SLEEP)))
+        .singleElement()
+        .usingRecursiveComparison()
+        .isEqualTo(
+            ImportedSleep.builder()
+                .externalId("users/1/dataTypes/sleep/dataPoints/s1")
+                .startedAt(LocalDateTime.of(2026, 12, 19, 17, 0))
+                .endedAt(LocalDateTime.of(2026, 12, 20, 1, 30))
+                .wakeDate(DAY)
+                .minutesAsleep(452)
+                .minutesAwake(58)
+                .minutesLight(250)
+                .minutesDeep(90)
+                .minutesRem(112)
+                .mainSleep(true)
+                .build());
+  }
+
+  @Test
+  void wakeDateIsTheCivilEndDate() {
+    String record =
+        sleepEndingLateOnThe19th(
+            ",\"endUtcOffset\":\"0s\",\"civilEndTime\":"
+                + "{\"date\":{\"year\":2026,\"month\":12,\"day\":20}}");
+
+    assertThat(fetchSleep(page(record)).get(0).getWakeDate()).isEqualTo(DAY);
+  }
+
+  @Test
+  void wakeDateFallsBackToTheEndShiftedByItsOffset() {
+    String ahead = sleepEndingLateOnThe19th(",\"endUtcOffset\":\"19800s\"");
+    String behind = ahead.replace("19T20:00", "20T03:00").replace("19800s", "-18000s");
+
+    assertThat(fetchSleep(page(ahead, behind)))
+        .extracting(ImportedSleep::getWakeDate)
+        .containsExactly(DAY, DAY.minusDays(1));
+  }
+
+  @Test
+  void wakeDateIsTheUtcDateWithoutCivilTimeOrOffset() {
+    String none = sleepEndingLateOnThe19th("");
+    String unreadable = sleepEndingLateOnThe19th(",\"endUtcOffset\":\"soon\"");
+
+    assertThat(fetchSleep(page(none, unreadable)))
+        .extracting(ImportedSleep::getWakeDate)
+        .containsExactly(DAY.minusDays(1), DAY.minusDays(1));
+  }
+
+  @Test
+  void classicSleepHasNoStageMinutes() {
+    String record =
+        SLEEP
+            .replace("\"STAGES\"", "\"CLASSIC\"")
+            .replace("\"LIGHT\"", "\"ASLEEP\"")
+            .replace("\"DEEP\"", "\"RESTLESS\"")
+            .replace("\"REM\"", "\"RESTLESS\"");
+
+    ImportedSleep sleep = fetchSleep(page(record)).get(0);
+
+    assertThat(sleep.getMinutesLight()).isNull();
+    assertThat(sleep.getMinutesDeep()).isNull();
+    assertThat(sleep.getMinutesRem()).isNull();
+    assertThat(sleep.getMinutesAsleep()).isEqualTo(452);
+  }
+
+  @Test
+  void sleepWithoutSummaryOrMetadataHasNullMinutesAndIsNotMain() {
+    ImportedSleep sleep = fetchSleep(page(sleepEndingLateOnThe19th(""))).get(0);
+
+    assertThat(sleep.getMinutesAsleep()).isNull();
+    assertThat(sleep.getMinutesAwake()).isNull();
+    assertThat(sleep.getMinutesLight()).isNull();
+    assertThat(sleep.isMainSleep()).isFalse();
+  }
+
+  @Test
+  void sleepWithoutNameGetsStableId() {
+    assertThat(fetchSleep(page(sleepEndingLateOnThe19th(""))).get(0).getExternalId())
+        .isEqualTo("google-health-sleep:2026-12-19T12:00");
+  }
+
+  @Test
+  void skipsSleepWithoutStartOrEnd() {
+    String noStart = "{\"sleep\":{\"interval\":{\"endTime\":\"2026-12-20T01:00:00Z\"}}}";
+    String noEnd = "{\"sleep\":{\"interval\":{\"startTime\":\"2026-12-20T01:00:00Z\"}}}";
+
+    assertThat(fetchSleep(page(noStart, noEnd, SLEEP)))
+        .extracting(ImportedSleep::getExternalId)
+        .containsExactly("users/1/dataTypes/sleep/dataPoints/s1");
   }
 }

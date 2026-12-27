@@ -1,8 +1,11 @@
 package com.healthcare.activitytracker.service;
 
 import com.healthcare.activitytracker.model.dto.DailyHealthResponse;
+import com.healthcare.activitytracker.model.dto.SleepResponse;
 import com.healthcare.activitytracker.model.entity.DailyHealthMetrics;
+import com.healthcare.activitytracker.model.entity.SleepSession;
 import com.healthcare.activitytracker.repository.DailyHealthMetricsRepository;
+import com.healthcare.activitytracker.repository.SleepSessionRepository;
 import com.healthcare.activitytracker.validation.DateRanges;
 import java.time.LocalDate;
 import java.util.List;
@@ -19,9 +22,13 @@ public class HealthDataService {
   private int maxRangeDays;
 
   private final DailyHealthMetricsRepository dailyHealthMetricsRepository;
+  private final SleepSessionRepository sleepSessionRepository;
 
-  public HealthDataService(DailyHealthMetricsRepository dailyHealthMetricsRepository) {
+  public HealthDataService(
+      DailyHealthMetricsRepository dailyHealthMetricsRepository,
+      SleepSessionRepository sleepSessionRepository) {
     this.dailyHealthMetricsRepository = dailyHealthMetricsRepository;
+    this.sleepSessionRepository = sleepSessionRepository;
   }
 
   /**
@@ -39,6 +46,37 @@ public class HealthDataService {
         .stream()
         .map(this::toResponse)
         .toList();
+  }
+
+  /**
+   * Returns the user's sleeps with a wake date from {@code from} to {@code to} inclusive, by wake
+   * date and then start.
+   *
+   * @throws IllegalArgumentException if {@code from} is after {@code to}, or the range exceeds
+   *     {@code app.summary.max-range-days}
+   */
+  @Transactional(readOnly = true)
+  public List<SleepResponse> getSleep(UUID userId, LocalDate from, LocalDate to) {
+    DateRanges.requireValid(from, to, maxRangeDays);
+    return sleepSessionRepository
+        .findByUserIdAndWakeDateBetweenOrderByWakeDateAscStartedAtAsc(userId, from, to)
+        .stream()
+        .map(this::toResponse)
+        .toList();
+  }
+
+  private SleepResponse toResponse(SleepSession sleep) {
+    return SleepResponse.builder()
+        .startedAt(sleep.getStartedAt())
+        .endedAt(sleep.getEndedAt())
+        .wakeDate(sleep.getWakeDate())
+        .minutesAsleep(sleep.getMinutesAsleep())
+        .minutesAwake(sleep.getMinutesAwake())
+        .minutesLight(sleep.getMinutesLight())
+        .minutesDeep(sleep.getMinutesDeep())
+        .minutesRem(sleep.getMinutesRem())
+        .mainSleep(sleep.isMainSleep())
+        .build();
   }
 
   private DailyHealthResponse toResponse(DailyHealthMetrics day) {

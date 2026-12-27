@@ -8,6 +8,7 @@ import com.healthcare.activitytracker.repository.ActivityRepository;
 import com.healthcare.activitytracker.repository.DailyHealthMetricsRepository;
 import com.healthcare.activitytracker.repository.DeepSeekConnectionRepository;
 import com.healthcare.activitytracker.repository.RefreshTokenRepository;
+import com.healthcare.activitytracker.repository.SleepSessionRepository;
 import com.healthcare.activitytracker.repository.StreakMilestoneRepository;
 import com.healthcare.activitytracker.repository.UserRepository;
 import java.util.UUID;
@@ -27,6 +28,7 @@ public class ProfileService {
   private final StreakMilestoneRepository streakMilestoneRepository;
   private final DeepSeekConnectionRepository deepSeekConnectionRepository;
   private final DailyHealthMetricsRepository dailyHealthMetricsRepository;
+  private final SleepSessionRepository sleepSessionRepository;
 
   public ProfileService(
       UserRepository userRepository,
@@ -34,13 +36,15 @@ public class ProfileService {
       RefreshTokenRepository refreshTokenRepository,
       StreakMilestoneRepository streakMilestoneRepository,
       DeepSeekConnectionRepository deepSeekConnectionRepository,
-      DailyHealthMetricsRepository dailyHealthMetricsRepository) {
+      DailyHealthMetricsRepository dailyHealthMetricsRepository,
+      SleepSessionRepository sleepSessionRepository) {
     this.userRepository = userRepository;
     this.activityRepository = activityRepository;
     this.refreshTokenRepository = refreshTokenRepository;
     this.streakMilestoneRepository = streakMilestoneRepository;
     this.deepSeekConnectionRepository = deepSeekConnectionRepository;
     this.dailyHealthMetricsRepository = dailyHealthMetricsRepository;
+    this.sleepSessionRepository = sleepSessionRepository;
   }
 
   /**
@@ -89,7 +93,7 @@ public class ProfileService {
 
   /**
    * Permanently deletes the user's account and all associated data: activities, refresh tokens,
-   * streak milestones, daily health metrics, and any DeepSeek connection. Irreversible
+   * streak milestones, daily health metrics, sleeps, and any DeepSeek connection. Irreversible
    * (GDPR/right-to-erasure).
    *
    * @param userId the authenticated user's ID
@@ -112,6 +116,7 @@ public class ProfileService {
     // account deletion for a user with a saved key into a constraint-violation 500.
     deepSeekConnectionRepository.deleteAllByUserId(userId);
     dailyHealthMetricsRepository.deleteAllByUserId(userId);
+    sleepSessionRepository.deleteAllByUserId(userId);
     userRepository.delete(user);
 
     log.info(

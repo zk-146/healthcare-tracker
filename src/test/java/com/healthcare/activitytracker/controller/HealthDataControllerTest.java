@@ -11,11 +11,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.healthcare.activitytracker.config.SecurityConfig;
 import com.healthcare.activitytracker.model.entity.DailyHealthMetrics;
+import com.healthcare.activitytracker.model.entity.SleepSession;
 import com.healthcare.activitytracker.repository.DailyHealthMetricsRepository;
+import com.healthcare.activitytracker.repository.SleepSessionRepository;
 import com.healthcare.activitytracker.service.HealthDataService;
 import com.healthcare.activitytracker.service.TokenBlacklistService;
 import com.healthcare.activitytracker.util.JwtUtil;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
@@ -42,6 +45,7 @@ class HealthDataControllerTest {
 
   @Autowired MockMvc mockMvc;
   @MockBean DailyHealthMetricsRepository dailyHealthMetricsRepository;
+  @MockBean SleepSessionRepository sleepSessionRepository;
   @MockBean JwtUtil jwtUtil;
   @MockBean TokenBlacklistService tokenBlacklistService;
 
@@ -152,6 +156,96 @@ class HealthDataControllerTest {
   void getDaily_returns401_whenUnauthenticated() throws Exception {
     mockMvc
         .perform(get("/api/v1/health/daily").param("from", "2025-01-01").param("to", "2025-01-31"))
+        .andExpect(status().isUnauthorized());
+  }
+
+  private ResultActions getSleep(LocalDate from, LocalDate to) throws Exception {
+    return mockMvc.perform(
+        get("/api/v1/health/sleep")
+            .with(user())
+            .param("from", from.toString())
+            .param("to", to.toString()));
+  }
+
+  private void storedSleep(SleepSession session) {
+    when(sleepSessionRepository.findByUserIdAndWakeDateBetweenOrderByWakeDateAscStartedAtAsc(
+            USER_ID, FROM, FROM))
+        .thenReturn(List.of(session));
+  }
+
+  private static SleepSession.SleepSessionBuilder sleep() {
+    return SleepSession.builder()
+        .id(UUID.randomUUID())
+        .externalId("users/1/dataTypes/sleep/dataPoints/s1")
+        .startedAt(LocalDateTime.of(2024, 12, 31, 22, 15))
+        .endedAt(LocalDateTime.of(2025, 1, 1, 6, 45))
+        .wakeDate(FROM);
+  }
+
+  @Test
+  void getSleep_returnsTheCallersRowsWithEveryFieldAndNoIds() throws Exception {
+    storedSleep(
+        sleep()
+            .minutesAsleep(452)
+            .minutesAwake(58)
+            .minutesLight(250)
+            .minutesDeep(90)
+            .minutesRem(112)
+            .mainSleep(true)
+            .build());
+
+    getSleep(FROM, FROM)
+        .andExpect(status().isOk())
+        .andExpect(
+            content()
+                .json(
+                    """
+                    [{"startedAt":"2024-12-31T22:15:00","endedAt":"2025-01-01T06:45:00",
+                      "wakeDate":"2025-01-01","minutesAsleep":452,"minutesAwake":58,
+                      "minutesLight":250,"minutesDeep":90,"minutesRem":112,"mainSleep":true}]
+                    """,
+                    true));
+  }
+
+  @Test
+  void getSleep_writesMissingMinutesAsExplicitNulls() throws Exception {
+    storedSleep(sleep().build());
+
+    getSleep(FROM, FROM)
+        .andExpect(status().isOk())
+        .andExpect(
+            content()
+                .json(
+                    """
+                    [{"startedAt":"2024-12-31T22:15:00","endedAt":"2025-01-01T06:45:00",
+                      "wakeDate":"2025-01-01","minutesAsleep":null,"minutesAwake":null,
+                      "minutesLight":null,"minutesDeep":null,"minutesRem":null,"mainSleep":false}]
+                    """,
+                    true));
+  }
+
+  @Test
+  void getSleep_returns400_whenFromIsAfterTo() throws Exception {
+    getSleep(FROM.plusDays(1), FROM)
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.error").value("'from' date must not be after 'to' date"));
+
+    verifyNoInteractions(sleepSessionRepository);
+  }
+
+  @Test
+  void getSleep_returns400_whenSpanExceeds365Days() throws Exception {
+    getSleep(FROM, FROM.plusDays(366))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.error").value("Date range cannot exceed 365 days (requested 366)"));
+
+    verifyNoInteractions(sleepSessionRepository);
+  }
+
+  @Test
+  void getSleep_returns401_whenUnauthenticated() throws Exception {
+    mockMvc
+        .perform(get("/api/v1/health/sleep").param("from", "2025-01-01").param("to", "2025-01-31"))
         .andExpect(status().isUnauthorized());
   }
 }

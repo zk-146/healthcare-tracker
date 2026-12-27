@@ -1,6 +1,7 @@
 package com.healthcare.activitytracker.controller;
 
 import com.healthcare.activitytracker.model.dto.DailyHealthResponse;
+import com.healthcare.activitytracker.model.dto.SleepResponse;
 import com.healthcare.activitytracker.service.HealthDataService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -31,5 +32,15 @@ public class HealthDataController {
       @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
     UUID userId = (UUID) auth.getPrincipal();
     return ResponseEntity.ok(healthDataService.getDaily(userId, from, to));
+  }
+
+  @Operation(summary = "Get sleeps for a range of wake dates")
+  @GetMapping("/sleep")
+  public ResponseEntity<List<SleepResponse>> getSleep(
+      Authentication auth,
+      @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+      @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+    UUID userId = (UUID) auth.getPrincipal();
+    return ResponseEntity.ok(healthDataService.getSleep(userId, from, to));
   }
 }

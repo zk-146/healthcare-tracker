@@ -7,6 +7,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.healthcare.activitytracker.config.GoogleHealthProperties;
 import com.healthcare.activitytracker.exception.GoogleHealthApiException;
 import com.healthcare.activitytracker.model.integration.DailyMetric;
+import com.healthcare.activitytracker.model.integration.ImportedSleep;
 import com.healthcare.activitytracker.model.integration.ImportedWorkout;
 import com.healthcare.activitytracker.util.RestClientFactory;
 import java.time.DateTimeException;
@@ -33,7 +34,8 @@ import org.springframework.web.client.RestClientResponseException;
  * REST client for the <a href="https://developers.google.com/health">Google Health API</a> (v4).
  * This class and {@link DailyMetric} describe the requests and response envelopes. {@link
  * #fetchDaily} returns Google's value nodes as they are, so {@link GoogleHealthDailySyncer} also
- * knows their field names. Workouts leave here as provider-neutral {@link ImportedWorkout}s.
+ * knows their field names. Workouts and sleeps leave here as provider-neutral {@link
+ * ImportedWorkout}s and {@link ImportedSleep}s.
  *
  * <p>A field that is missing or unreadable becomes null. A request that fails, or a response that
  * is not a JSON object, throws {@link GoogleHealthApiException}.
@@ -80,6 +82,28 @@ public class GoogleHealthClient {
       }
     }
     return workouts;
+  }
+
+  /**
+   * Fetches the sleeps that ended at or after {@code since}. Sleeps without a readable start and
+   * end are left out.
+   *
+   * @param accessToken a valid OAuth access token
+   * @param since lower bound on sleep end time, in UTC
+   * @throws GoogleHealthApiException if the sleeps could not be read
+   */
+  public List<ImportedSleep> fetchSleepSince(String accessToken, LocalDateTime since) {
+    // No dataSourceFamily: Google rejects requests for sleep that set one.
+    String filter = "sleep.interval.end_time >= \"" + since.toInstant(ZoneOffset.UTC) + "\"";
+
+    List<ImportedSleep> sleeps = new ArrayList<>();
+    for (JsonNode dataPoint : listDataPoints(accessToken, "sleep", filter)) {
+      ImportedSleep sleep = toSleep(dataPoint);
+      if (sleep != null) {
+        sleeps.add(sleep);
+      }
+    }
+    return sleeps;
   }
 
   /**
@@ -271,6 +295,62 @@ public class GoogleHealthClient {
         .heartRateAvg(intOrNull(metrics.path("averageHeartRateBeatsPerMinute")))
         .steps(intOrNull(metrics.path("steps")))
         .build();
+  }
+
+  private ImportedSleep toSleep(JsonNode dataPoint) {
+    JsonNode sleep = dataPoint.path("sleep");
+    JsonNode interval = sleep.path("interval");
+    LocalDateTime startedAt = parseTime(interval.path("startTime"));
+    LocalDateTime endedAt = parseTime(interval.path("endTime"));
+    if (startedAt == null || endedAt == null) {
+      log.warn("Skipping a Google Health sleep record without a readable start and end time");
+      return null;
+    }
+    String externalId = dataPoint.path("name").asText("");
+    if (externalId.isEmpty()) {
+      externalId = "google-health-sleep:" + startedAt;
+    }
+    JsonNode summary = sleep.path("summary");
+
+    return ImportedSleep.builder()
+        .externalId(externalId)
+        .startedAt(startedAt)
+        .endedAt(endedAt)
+        .wakeDate(wakeDate(interval, endedAt))
+        .minutesAsleep(intOrNull(summary.path("minutesAsleep")))
+        .minutesAwake(intOrNull(summary.path("minutesAwake")))
+        .minutesLight(stageMinutes(summary, "LIGHT"))
+        .minutesDeep(stageMinutes(summary, "DEEP"))
+        .minutesRem(stageMinutes(summary, "REM"))
+        .mainSleep(sleep.path("metadata").path("mainSleep").asBoolean(false))
+        .build();
+  }
+
+  /** The user's local date at the end of a sleep, or the UTC date if Google gives no local time. */
+  private static LocalDate wakeDate(JsonNode interval, LocalDateTime endedAt) {
+    LocalDate civilDate = parseDate(interval.path("civilEndTime").path("date"));
+    return civilDate != null
+        ? civilDate
+        : endedAt.plus(parseOffset(interval.path("endUtcOffset"))).toLocalDate();
+  }
+
+  /** Reads a duration such as {@code "19800s"}, or zero if absent or unreadable. */
+  private static Duration parseOffset(JsonNode value) {
+    try {
+      return Duration.parse("PT" + value.asText(""));
+    } catch (DateTimeParseException e) {
+      return Duration.ZERO;
+    }
+  }
+
+  /** The total minutes of one sleep stage, or null if the summary does not list it. */
+  private static Integer stageMinutes(JsonNode summary, String type) {
+    for (JsonNode stage : summary.path("stagesSummary")) {
+      if (type.equals(stage.path("type").asText())) {
+        return intOrNull(stage.path("minutes"));
+      }
+    }
+    return null;
   }
 
   /** Reads an RFC 3339 timestamp as UTC, or null if absent or unreadable. */

@@ -15,6 +15,7 @@ import com.healthcare.activitytracker.repository.ActivityRepository;
 import com.healthcare.activitytracker.repository.DailyHealthMetricsRepository;
 import com.healthcare.activitytracker.repository.DeepSeekConnectionRepository;
 import com.healthcare.activitytracker.repository.RefreshTokenRepository;
+import com.healthcare.activitytracker.repository.SleepSessionRepository;
 import com.healthcare.activitytracker.repository.StreakMilestoneRepository;
 import com.healthcare.activitytracker.repository.UserRepository;
 import java.time.LocalDate;
@@ -36,6 +37,7 @@ class ProfileServiceTest {
   @Mock private StreakMilestoneRepository streakMilestoneRepository;
   @Mock private DeepSeekConnectionRepository deepSeekConnectionRepository;
   @Mock private DailyHealthMetricsRepository dailyHealthMetricsRepository;
+  @Mock private SleepSessionRepository sleepSessionRepository;
 
   private ProfileService profileService;
   private final UUID userId = UUID.randomUUID();
@@ -49,7 +51,8 @@ class ProfileServiceTest {
             refreshTokenRepository,
             streakMilestoneRepository,
             deepSeekConnectionRepository,
-            dailyHealthMetricsRepository);
+            dailyHealthMetricsRepository,
+            sleepSessionRepository);
   }
 
   private User buildUser() {
@@ -136,6 +139,7 @@ class ProfileServiceTest {
     verify(activityRepository).deleteAllByUserId(userId);
     verify(deepSeekConnectionRepository).deleteAllByUserId(userId);
     verify(dailyHealthMetricsRepository).deleteAllByUserId(userId);
+    verify(sleepSessionRepository).deleteAllByUserId(userId);
     verify(userRepository).delete(user);
   }
 
@@ -151,6 +155,7 @@ class ProfileServiceTest {
     verify(activityRepository, never()).deleteAllByUserId(any());
     verify(deepSeekConnectionRepository, never()).deleteAllByUserId(any());
     verify(dailyHealthMetricsRepository, never()).deleteAllByUserId(any());
+    verify(sleepSessionRepository, never()).deleteAllByUserId(any());
     verify(userRepository, never()).delete(any());
   }
 }

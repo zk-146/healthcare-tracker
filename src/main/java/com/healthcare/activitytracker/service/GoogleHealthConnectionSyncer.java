@@ -31,6 +31,7 @@ public class GoogleHealthConnectionSyncer {
   private final GoogleHealthClient client;
   private final ActivityService activityService;
   private final GoogleHealthDailySyncer dailySyncer;
+  private final GoogleHealthSleepSyncer sleepSyncer;
   private final GoogleHealthProperties properties;
 
   public GoogleHealthConnectionSyncer(
@@ -39,20 +40,22 @@ public class GoogleHealthConnectionSyncer {
       GoogleHealthClient client,
       ActivityService activityService,
       GoogleHealthDailySyncer dailySyncer,
+      GoogleHealthSleepSyncer sleepSyncer,
       GoogleHealthProperties properties) {
     this.connectionRepository = connectionRepository;
     this.connectionService = connectionService;
     this.client = client;
     this.activityService = activityService;
     this.dailySyncer = dailySyncer;
+    this.sleepSyncer = sleepSyncer;
     this.properties = properties;
   }
 
   /**
    * Fetches workouts, imports the new ones, then advances the watermark to the latest workout
-   * start, and finally syncs the daily metrics. Each sync after the first also re-reads the {@code
-   * resyncDays} before the watermark, so that workouts uploaded late are not missed; imports are
-   * idempotent, so the overlap is safe.
+   * start, and finally syncs the daily metrics and then sleep. Each sync after the first also
+   * re-reads the {@code resyncDays} before the watermark, so that workouts uploaded late are not
+   * missed; imports are idempotent, so the overlap is safe.
    *
    * <p>{@code noRollbackFor}: when the refresh token is revoked, {@code getFreshAccessToken} joins
    * this transaction, marks the connection {@code NEEDS_RECONNECT} and throws. Rolling back here
@@ -91,6 +94,7 @@ public class GoogleHealthConnectionSyncer {
     connectionRepository.save(connection);
     log.info("Google Health sync for user {}: {} new activities imported", userId, imported);
     dailySyncer.sync(connection, accessToken);
+    sleepSyncer.sync(connection, accessToken);
     return imported;
   }
 }
