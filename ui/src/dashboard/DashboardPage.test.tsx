@@ -2,6 +2,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { ApiClient } from '../api/client';
 import { ApiError } from '../api/client';
+import { dailyHealth } from '../testing/dailyHealth';
 import { DashboardPage } from './DashboardPage';
 
 const today = new Date(2026, 7, 27);
@@ -45,6 +46,8 @@ const activitiesPage = {
   size: 100,
 };
 
+const dailyHealthRows = [dailyHealth('2026-08-27', { steps: 4321, restingHeartRate: 58 })];
+
 function apiReturning(handlers: Record<string, unknown>): ApiClient {
   return {
     get: vi.fn(async (path: string) => {
@@ -63,7 +66,7 @@ function apiReturning(handlers: Record<string, unknown>): ApiClient {
 }
 
 describe('DashboardPage', () => {
-  it('renders every card once all three calls resolve', async () => {
+  it('renders every card once every call resolves', async () => {
     const api = apiReturning({
       '/api/v1/summary/daily': summary,
       '/api/v1/summary/weekly': summary,
@@ -74,6 +77,7 @@ describe('DashboardPage', () => {
         lastSyncedAt: '2026-08-22T04:00:00',
       },
       '/api/v1/milestones': [],
+      '/api/v1/health/daily': dailyHealthRows,
     });
 
     render(<DashboardPage api={api} today={today} />);
@@ -82,6 +86,32 @@ describe('DashboardPage', () => {
     expect(screen.getByRole('heading', { name: /22 Aug/ })).toBeInTheDocument();
     expect(screen.getAllByTestId('chart-bar')).toHaveLength(7);
     expect(screen.getByText(/5 days ago/i)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Today' })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: /^Steps, last 30 days/ })).toBeInTheDocument();
+    expect(api.get).toHaveBeenCalledWith('/api/v1/health/daily?from=2026-07-29&to=2026-08-27');
+  });
+
+  it('shows an error and keeps the other cards when the daily health call fails', async () => {
+    const api = apiReturning({
+      '/api/v1/summary/daily': summary,
+      '/api/v1/summary/weekly': summary,
+      '/api/v1/activities': activitiesPage,
+      '/api/v1/integrations/google-health/status': {
+        connected: true,
+        status: 'CONNECTED',
+        lastSyncedAt: '2026-08-22T04:00:00',
+      },
+      '/api/v1/milestones': [],
+      '/api/v1/health/daily': new ApiError(500, { error: 'Daily health broke' }),
+    });
+
+    render(<DashboardPage api={api} today={today} />);
+
+    await waitFor(() => expect(screen.getAllByRole('alert')).toHaveLength(1));
+    expect(screen.queryByRole('heading', { name: 'Today' })).not.toBeInTheDocument();
+    expect(screen.getByText('12')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /22 Aug/ })).toBeInTheDocument();
+    expect(screen.getAllByTestId('chart-bar')).toHaveLength(7);
   });
 
   it('keeps the rest of the page usable when the summary call fails', async () => {
@@ -95,6 +125,7 @@ describe('DashboardPage', () => {
         lastSyncedAt: null,
       },
       '/api/v1/milestones': [],
+      '/api/v1/health/daily': dailyHealthRows,
     });
 
     render(<DashboardPage api={api} today={today} />);
@@ -114,6 +145,7 @@ describe('DashboardPage', () => {
         lastSyncedAt: null,
       },
       '/api/v1/milestones': [],
+      '/api/v1/health/daily': dailyHealthRows,
     });
 
     render(<DashboardPage api={api} today={today} />);
@@ -121,7 +153,7 @@ describe('DashboardPage', () => {
     await waitFor(() =>
       expect(screen.getByText(/too many requests/i)).toBeInTheDocument(),
     );
-    expect(api.get).toHaveBeenCalledTimes(5);
+    expect(api.get).toHaveBeenCalledTimes(6);
   });
 
   it('shows the empty state when the account has no activities', async () => {
@@ -135,6 +167,7 @@ describe('DashboardPage', () => {
         lastSyncedAt: null,
       },
       '/api/v1/milestones': [],
+      '/api/v1/health/daily': dailyHealthRows,
     });
 
     render(<DashboardPage api={api} today={today} />);
@@ -161,6 +194,7 @@ describe('DashboardPage', () => {
         lastSyncedAt: '2026-08-22T04:00:00',
       },
       '/api/v1/milestones': [],
+      '/api/v1/health/daily': dailyHealthRows,
     });
 
     render(<DashboardPage api={api} today={farFutureToday} />);
@@ -182,6 +216,7 @@ describe('DashboardPage', () => {
         lastSyncedAt: null,
       },
       '/api/v1/milestones': [],
+      '/api/v1/health/daily': dailyHealthRows,
     });
 
     render(<DashboardPage api={api} today={today} />);

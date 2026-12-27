@@ -53,6 +53,24 @@ export interface SummaryResponse {
   byActivityType: ActivityTypeSummary[];
 }
 
+/** GET /api/v1/health/daily — one day of watch numbers. Null means not recorded, never zero. */
+export interface DailyHealth {
+  /** The user's calendar day, "YYYY-MM-DD". */
+  date: string;
+  steps: number | null;
+  distanceKm: number | null;
+  caloriesKcal: number | null;
+  restingHeartRate: number | null;
+  heartRateAvg: number | null;
+  heartRateMin: number | null;
+  heartRateMax: number | null;
+  hrvMs: number | null;
+  oxygenSaturationPct: number | null;
+  respiratoryRate: number | null;
+  sleepTemperatureC: number | null;
+  vo2Max: number | null;
+}
+
 export interface AuthResponse {
   token: string;
   refreshToken: string;

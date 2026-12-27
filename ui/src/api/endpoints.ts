@@ -5,6 +5,7 @@ import type {
   ActivityResponse,
   AuthResponse,
   CsvImportResponse,
+  DailyHealth,
   DeepSeekStatusResponse,
   DigestResponse,
   GoogleHealthConnectResponse,
@@ -69,6 +70,12 @@ export function listActivities(
 ): Promise<Page<ActivityResponse>> {
   const params = new URLSearchParams({ from, to, size: '100', sort: 'startedAt,desc' });
   return api.get<Page<ActivityResponse>>(`/api/v1/activities?${params.toString()}`);
+}
+
+/** Daily health numbers for an inclusive day range. Days without data are absent. */
+export function getDailyHealth(api: ApiClient, from: string, to: string): Promise<DailyHealth[]> {
+  const params = new URLSearchParams({ from, to });
+  return api.get<DailyHealth[]>(`/api/v1/health/daily?${params.toString()}`);
 }
 
 export function getSyncStatus(api: ApiClient): Promise<GoogleHealthStatusResponse> {

@@ -1,7 +1,12 @@
 import { useState } from 'react';
 import { type ApiClient } from '../api/client';
-import { getDailySummary, getSyncStatus, listActivities } from '../api/endpoints';
-import type { ActivityResponse, GoogleHealthStatusResponse, SummaryResponse } from '../api/types';
+import { getDailyHealth, getDailySummary, getSyncStatus, listActivities } from '../api/endpoints';
+import type {
+  ActivityResponse,
+  DailyHealth,
+  GoogleHealthStatusResponse,
+  SummaryResponse,
+} from '../api/types';
 import { bucketByDay, dayKeyOf, rollingWindow, type DayBucket } from '../lib/days';
 import { useLoadable } from '../lib/useLoadable';
 import { ErrorNote } from '../ui/ErrorNote';
@@ -13,6 +18,8 @@ import { RecentDaysList } from './RecentDaysList';
 import { SevenDayChart } from './SevenDayChart';
 import { StreakHero } from './StreakHero';
 import { SummaryDetailsCard } from './SummaryDetailsCard';
+import { TodayCard } from './TodayCard';
+import { TrendsCard } from './TrendsCard';
 
 const LOOKBACK_DAYS = 30; // fetch window: wide enough to find the newest row even when stale
 const CHART_DAYS = 7;     // display window: what the chart and recent-days list show
@@ -43,6 +50,10 @@ export function DashboardPage({ api, today = new Date() }: DashboardPageProps) {
       }),
     [api, from, to],
   );
+  const dailyHealth = useLoadable<DailyHealth[]>(
+    () => getDailyHealth(api, from, to),
+    [api, from, to],
+  );
   const sync = useLoadable<GoogleHealthStatusResponse>(
     () => getSyncStatus(api),
     [api, syncReloadKey],
@@ -71,6 +82,12 @@ export function DashboardPage({ api, today = new Date() }: DashboardPageProps) {
 
       <MilestonesCard api={api} />
 
+      {dailyHealth.state === 'loading' && <Skeleton height={120} />}
+      {dailyHealth.state === 'error' && <ErrorNote message={dailyHealth.message} />}
+      {dailyHealth.state === 'ready' && (
+        <TodayCard days={dailyHealth.value} dayKeys={lookbackKeys} today={today} />
+      )}
+
       {activities.state === 'loading' && <Skeleton height={110} />}
       {activities.state === 'error' && <ErrorNote message={activities.message} />}
       {activities.state === 'ready' && (
@@ -79,6 +96,10 @@ export function DashboardPage({ api, today = new Date() }: DashboardPageProps) {
           <SevenDayChart buckets={chartBuckets} />
           <RecentDaysList buckets={chartBuckets} />
         </>
+      )}
+
+      {dailyHealth.state === 'ready' && (
+        <TrendsCard days={dailyHealth.value} dayKeys={lookbackKeys} />
       )}
 
       <SummaryDetailsCard api={api} />

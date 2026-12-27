@@ -7,6 +7,7 @@ import {
   deleteActivity,
   disconnectDeepSeek,
   disconnectGoogleHealth,
+  getDailyHealth,
   getDeepSeekStatus,
   getDigest,
   getGoogleHealthConnectUrl,
@@ -464,5 +465,17 @@ describe('insight and custom-range endpoints', () => {
     await getSummaryRange(api, '2026-08-15', '2026-09-13');
 
     expect(api.get).toHaveBeenCalledWith('/api/v1/summary?from=2026-08-15&to=2026-09-13');
+  });
+});
+
+describe('getDailyHealth', () => {
+  it('requests the inclusive day range', async () => {
+    const api = spyClient();
+
+    await getDailyHealth(api, '2026-07-29', '2026-08-27');
+
+    expect(api.get).toHaveBeenCalledWith(
+      '/api/v1/health/daily?from=2026-07-29&to=2026-08-27',
+    );
   });
 });
