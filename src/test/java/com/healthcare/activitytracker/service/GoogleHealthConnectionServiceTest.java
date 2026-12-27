@@ -2,6 +2,7 @@ package com.healthcare.activitytracker.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.params.provider.Arguments.arguments;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.never;
@@ -18,10 +19,15 @@ import com.healthcare.activitytracker.service.GoogleHealthOAuthService.RefreshTo
 import com.healthcare.activitytracker.service.GoogleHealthOAuthService.TokenResponse;
 import com.healthcare.activitytracker.util.TokenCipher;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -115,9 +121,8 @@ class GoogleHealthConnectionServiceTest {
     when(tokenCipher.encrypt("access")).thenReturn("enc-access");
     when(tokenCipher.encrypt("refresh")).thenReturn("enc-refresh");
 
-    UUID result = service.completeConnection("code-1", "state-1");
+    service.completeConnection("code-1", "state-1");
 
-    assertThat(result).isEqualTo(userId);
     org.mockito.ArgumentCaptor<GoogleHealthConnection> captor =
         org.mockito.ArgumentCaptor.forClass(GoogleHealthConnection.class);
     verify(connectionRepository).save(captor.capture());
@@ -125,6 +130,32 @@ class GoogleHealthConnectionServiceTest {
     assertThat(saved.getAccessToken()).isEqualTo("enc-access");
     assertThat(saved.getRefreshToken()).isEqualTo("enc-refresh");
     assertThat(saved.getStatus()).isEqualTo(ConnectionStatus.CONNECTED);
+  }
+
+  private static Stream<Arguments> grantedScopes() {
+    List<String> all = new GoogleHealthProperties().getScopes();
+    String activity = all.get(0);
+    String sleep = all.get(2);
+    return Stream.of(
+        arguments("all granted, with others", "openid " + String.join(" ", all), List.of()),
+        arguments("one missing", activity + " " + all.get(1), List.of(sleep)),
+        arguments("two missing", sleep, List.of(activity, all.get(1))),
+        arguments("no scope string", null, List.of()),
+        arguments("blank scope string", " ", List.of()));
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("grantedScopes")
+  void completeConnectionReturnsTheScopesThatWereNotGranted(
+      String name, String granted, List<String> missing) {
+    UUID userId = user.getId();
+    when(oauthService.consumeStateToUserId("state-1")).thenReturn(userId);
+    when(userRepository.findById(userId)).thenReturn(java.util.Optional.of(user));
+    when(oauthService.exchangeCode("code-1"))
+        .thenReturn(
+            new TokenResponse("access", "refresh", LocalDateTime.now().plusHours(1), granted));
+
+    assertThat(service.completeConnection("code-1", "state-1")).isEqualTo(missing);
   }
 
   @Test

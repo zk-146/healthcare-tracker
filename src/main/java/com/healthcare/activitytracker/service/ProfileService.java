@@ -9,6 +9,7 @@ import com.healthcare.activitytracker.repository.DailyHealthMetricsRepository;
 import com.healthcare.activitytracker.repository.DeepSeekConnectionRepository;
 import com.healthcare.activitytracker.repository.DismissedImportRepository;
 import com.healthcare.activitytracker.repository.GoogleHealthConnectionRepository;
+import com.healthcare.activitytracker.repository.OutboxEventRepository;
 import com.healthcare.activitytracker.repository.RefreshTokenRepository;
 import com.healthcare.activitytracker.repository.SleepSessionRepository;
 import com.healthcare.activitytracker.repository.StreakMilestoneRepository;
@@ -33,6 +34,7 @@ public class ProfileService {
   private final SleepSessionRepository sleepSessionRepository;
   private final GoogleHealthConnectionRepository googleHealthConnectionRepository;
   private final DismissedImportRepository dismissedImportRepository;
+  private final OutboxEventRepository outboxEventRepository;
 
   public ProfileService(
       UserRepository userRepository,
@@ -43,7 +45,8 @@ public class ProfileService {
       DailyHealthMetricsRepository dailyHealthMetricsRepository,
       SleepSessionRepository sleepSessionRepository,
       GoogleHealthConnectionRepository googleHealthConnectionRepository,
-      DismissedImportRepository dismissedImportRepository) {
+      DismissedImportRepository dismissedImportRepository,
+      OutboxEventRepository outboxEventRepository) {
     this.userRepository = userRepository;
     this.activityRepository = activityRepository;
     this.refreshTokenRepository = refreshTokenRepository;
@@ -53,6 +56,7 @@ public class ProfileService {
     this.sleepSessionRepository = sleepSessionRepository;
     this.googleHealthConnectionRepository = googleHealthConnectionRepository;
     this.dismissedImportRepository = dismissedImportRepository;
+    this.outboxEventRepository = outboxEventRepository;
   }
 
   /**
@@ -101,8 +105,8 @@ public class ProfileService {
 
   /**
    * Permanently deletes the user's account and all associated data: activities, refresh tokens,
-   * streak milestones, daily health metrics, sleeps, dismissed imports, and any Google Health or
-   * DeepSeek connection. Irreversible (GDPR/right-to-erasure).
+   * streak milestones, daily health metrics, sleeps, dismissed imports, queued and sent activity
+   * events, and any Google Health or DeepSeek connection. Irreversible (GDPR/right-to-erasure).
    *
    * @param userId the authenticated user's ID
    * @throws com.healthcare.activitytracker.exception.ResourceNotFoundException if the user does not
@@ -124,6 +128,8 @@ public class ProfileService {
     sleepSessionRepository.deleteAllByUserId(userId);
     googleHealthConnectionRepository.deleteAllByUserId(userId);
     dismissedImportRepository.deleteAllByUserId(userId);
+    // No foreign key here, but the event payloads hold the user's workouts.
+    outboxEventRepository.deleteAllByPartitionKey(userId.toString());
     userRepository.delete(user);
 
     log.info(

@@ -2,8 +2,8 @@
 
 ## Connect a Fitbit
 
-The app reads workouts from your Fitbit through the Google Health API. You need your own Google
-Cloud project for this.
+The app reads workouts, daily steps, heart numbers and sleep from your Fitbit through the Google
+Health API. You need your own Google Cloud project for this.
 
 ### Set up Google Cloud
 
@@ -48,8 +48,9 @@ docker compose up --build
 This also starts an `ollama` service that needs an NVIDIA GPU and downloads a model of about 9 GB.
 
 Open <http://localhost:8080>, register (first time) or sign in, and press **Connect watch**. Approve
-access to all three kinds of data on Google's page. After approving, go back to the app and reload
-the page. Data appears after the next hourly sync.
+access to all three kinds of data on Google's page. If you leave one out, the page you land on names
+it; to add it, press **Disconnect**, then **Connect watch**. After approving, go back to the app and
+reload the page. Data appears after the next hourly sync.
 
 ### Reconnecting
 

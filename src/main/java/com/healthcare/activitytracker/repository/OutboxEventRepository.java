@@ -53,4 +53,9 @@ public interface OutboxEventRepository extends JpaRepository<OutboxEvent, Long> 
   @Modifying
   @Query("DELETE FROM OutboxEvent o WHERE o.status = :status AND o.sentAt < :cutoff")
   int purgeSentBefore(@Param("status") OutboxStatus status, @Param("cutoff") LocalDateTime cutoff);
+
+  /** Deletes a user's events, sent or not (account deletion). The key is the user's id. */
+  @Modifying
+  @Query("DELETE FROM OutboxEvent o WHERE o.partitionKey = :partitionKey")
+  int deleteAllByPartitionKey(@Param("partitionKey") String partitionKey);
 }

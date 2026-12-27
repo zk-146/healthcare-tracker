@@ -7,6 +7,7 @@ import com.healthcare.activitytracker.model.entity.DailyHealthMetrics;
 import com.healthcare.activitytracker.model.entity.DeepSeekConnection;
 import com.healthcare.activitytracker.model.entity.DismissedImport;
 import com.healthcare.activitytracker.model.entity.GoogleHealthConnection;
+import com.healthcare.activitytracker.model.entity.OutboxEvent;
 import com.healthcare.activitytracker.model.entity.RefreshToken;
 import com.healthcare.activitytracker.model.entity.SleepSession;
 import com.healthcare.activitytracker.model.entity.StreakMilestone;
@@ -14,6 +15,8 @@ import com.healthcare.activitytracker.model.entity.User;
 import com.healthcare.activitytracker.model.enums.ActivitySource;
 import com.healthcare.activitytracker.model.enums.ActivityType;
 import com.healthcare.activitytracker.model.enums.ConnectionStatus;
+import com.healthcare.activitytracker.model.enums.OutboxStatus;
+import com.healthcare.activitytracker.repository.OutboxEventRepository;
 import com.healthcare.activitytracker.repository.UserRepository;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -44,6 +47,7 @@ class AccountDeletionPostgresTest {
 
   @Autowired private ProfileService profileService;
   @Autowired private UserRepository userRepository;
+  @Autowired private OutboxEventRepository outboxEventRepository;
   @Autowired private TestEntityManager entityManager;
 
   @Test
@@ -55,7 +59,9 @@ class AccountDeletionPostgresTest {
     seedEveryTable(user);
     // Read from the database, so a new table that references users fails here until seeded.
     List<String> tables = tablesReferencingUsers();
-    assertThat(tables).allSatisfy(table -> assertThat(countRows(table, userId)).isPositive());
+    assertThat(tables)
+        .isNotEmpty()
+        .allSatisfy(table -> assertThat(countRows(table, userId)).isPositive());
 
     profileService.deleteAccount(userId);
     entityManager.flush();
@@ -63,6 +69,38 @@ class AccountDeletionPostgresTest {
 
     assertThat(userRepository.findById(userId)).isEmpty();
     assertThat(tables).allSatisfy(table -> assertThat(countRows(table, userId)).isZero());
+  }
+
+  @Test
+  void deletesTheUsersOutboxEventsAndKeepsThoseOfOthers() {
+    User user =
+        userRepository.save(
+            User.builder().email("gone@example.com").passwordHash("hash").fullName("Gone").build());
+    UUID otherUserId = UUID.randomUUID();
+    entityManager.persist(outboxEvent(user.getId(), OutboxStatus.PENDING));
+    entityManager.persist(outboxEvent(user.getId(), OutboxStatus.SENT));
+    entityManager.persist(outboxEvent(otherUserId, OutboxStatus.PENDING));
+    entityManager.flush();
+
+    profileService.deleteAccount(user.getId());
+    entityManager.flush();
+    entityManager.clear();
+
+    assertThat(outboxEventRepository.findAll())
+        .extracting(OutboxEvent::getPartitionKey)
+        .containsExactly(otherUserId.toString());
+  }
+
+  private static OutboxEvent outboxEvent(UUID userId, OutboxStatus status) {
+    return OutboxEvent.builder()
+        .eventId(UUID.randomUUID())
+        .aggregateId(UUID.randomUUID())
+        .partitionKey(userId.toString())
+        .topic("activity-events")
+        .eventType("ACTIVITY_CREATED")
+        .payload("{}")
+        .status(status)
+        .build();
   }
 
   private void seedEveryTable(User user) {

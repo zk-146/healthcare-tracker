@@ -16,6 +16,7 @@ import com.healthcare.activitytracker.repository.DailyHealthMetricsRepository;
 import com.healthcare.activitytracker.repository.DeepSeekConnectionRepository;
 import com.healthcare.activitytracker.repository.DismissedImportRepository;
 import com.healthcare.activitytracker.repository.GoogleHealthConnectionRepository;
+import com.healthcare.activitytracker.repository.OutboxEventRepository;
 import com.healthcare.activitytracker.repository.RefreshTokenRepository;
 import com.healthcare.activitytracker.repository.SleepSessionRepository;
 import com.healthcare.activitytracker.repository.StreakMilestoneRepository;
@@ -42,6 +43,7 @@ class ProfileServiceTest {
   @Mock private SleepSessionRepository sleepSessionRepository;
   @Mock private GoogleHealthConnectionRepository googleHealthConnectionRepository;
   @Mock private DismissedImportRepository dismissedImportRepository;
+  @Mock private OutboxEventRepository outboxEventRepository;
 
   private ProfileService profileService;
   private final UUID userId = UUID.randomUUID();
@@ -58,7 +60,8 @@ class ProfileServiceTest {
             dailyHealthMetricsRepository,
             sleepSessionRepository,
             googleHealthConnectionRepository,
-            dismissedImportRepository);
+            dismissedImportRepository,
+            outboxEventRepository);
   }
 
   private User buildUser() {

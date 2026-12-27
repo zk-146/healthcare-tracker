@@ -46,8 +46,8 @@ public class GoogleHealthClient {
   private static final Logger log = LoggerFactory.getLogger(GoogleHealthClient.class);
 
   private static final String DATA_POINTS_PATH = "/v4/users/me/dataTypes/{dataType}/dataPoints";
-  private static final int CONNECT_TIMEOUT_MS = 5_000;
-  private static final int READ_TIMEOUT_MS = 30_000;
+  static final int CONNECT_TIMEOUT_MS = 5_000;
+  static final int READ_TIMEOUT_MS = 30_000;
   private static final int MAX_PAGES = 200;
 
   private final ObjectMapper objectMapper;

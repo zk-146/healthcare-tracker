@@ -11,6 +11,7 @@ import com.healthcare.activitytracker.service.GoogleHealthOAuthService.RefreshTo
 import com.healthcare.activitytracker.service.GoogleHealthOAuthService.TokenResponse;
 import com.healthcare.activitytracker.util.TokenCipher;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -56,10 +57,10 @@ public class GoogleHealthConnectionService {
    * Completes the OAuth callback: verifies {@code state}, exchanges the code, and stores (or
    * replaces) the connection for the user the state was issued to.
    *
-   * @return the id of the user that was connected
+   * @return the requested scopes that the owner did not allow; empty if Google did not say
    */
   @Transactional
-  public java.util.UUID completeConnection(String code, String state) {
+  public List<String> completeConnection(String code, String state) {
     java.util.UUID userId = oauthService.consumeStateToUserId(state);
     User user =
         userRepository
@@ -84,7 +85,16 @@ public class GoogleHealthConnectionService {
     connection.setStatus(ConnectionStatus.CONNECTED);
     connectionRepository.save(connection);
     log.info("Google Health connection established for user {}", userId);
-    return userId;
+    return scopesNotIn(tokens.scopes());
+  }
+
+  /** The requested scopes missing from Google's space-separated list; empty if it sent none. */
+  private List<String> scopesNotIn(String granted) {
+    if (granted == null || granted.isBlank()) {
+      return List.of();
+    }
+    List<String> grantedScopes = List.of(granted.split(" "));
+    return properties.getScopes().stream().filter(scope -> !grantedScopes.contains(scope)).toList();
   }
 
   /** Removes the connection (the owner can re-link at any time). */
