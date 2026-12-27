@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -14,8 +15,12 @@ import com.healthcare.activitytracker.config.GoogleHealthProperties;
 import com.healthcare.activitytracker.exception.GoogleHealthApiException;
 import com.healthcare.activitytracker.model.entity.GoogleHealthConnection;
 import com.healthcare.activitytracker.model.entity.User;
+import com.healthcare.activitytracker.model.integration.DailyMetric;
 import com.healthcare.activitytracker.model.integration.ImportedWorkout;
+import com.healthcare.activitytracker.repository.DailyHealthMetricsRepository;
 import com.healthcare.activitytracker.repository.GoogleHealthConnectionRepository;
+import com.healthcare.activitytracker.repository.projection.NewestMetricDates;
+import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
@@ -90,6 +95,37 @@ class GoogleHealthConnectionSyncerTest {
     InOrder order = inOrder(activityService, dailySyncer);
     order.verify(activityService).importWorkout(userId, workout, "fitbit-air");
     order.verify(dailySyncer).sync(connection, "access-token");
+  }
+
+  @Test
+  void everyDailyMetricFailingStillImportsWorkoutsAndSavesTheWatermark(
+      @Mock DailyHealthMetricsRepository dailyRepository, @Mock NewestMetricDates newest) {
+    GoogleHealthDailySyncer realDailySyncer =
+        new GoogleHealthDailySyncer(client, dailyRepository, properties, Clock.systemUTC());
+    GoogleHealthConnectionSyncer syncerWithDaily =
+        new GoogleHealthConnectionSyncer(
+            connectionRepository,
+            connectionService,
+            client,
+            activityService,
+            realDailySyncer,
+            properties);
+    when(connectionService.getFreshAccessToken(connection)).thenReturn("access-token");
+    LocalDateTime start = LocalDateTime.now().minusHours(2);
+    ImportedWorkout workout =
+        ImportedWorkout.builder().externalId("rec-1").startedAt(start).build();
+    when(client.fetchWorkoutsSince(anyString(), any())).thenReturn(List.of(workout));
+    when(activityService.importWorkout(eq(userId), eq(workout), anyString())).thenReturn(true);
+    when(dailyRepository.findNewestMetricDates(userId)).thenReturn(newest);
+    when(client.fetchDaily(anyString(), any(), any(), any()))
+        .thenThrow(new GoogleHealthApiException("refused"));
+
+    int imported = syncerWithDaily.syncConnection(connection);
+
+    assertThat(imported).isEqualTo(1);
+    verify(client, times(DailyMetric.values().length)).fetchDaily(anyString(), any(), any(), any());
+    verify(connectionRepository).save(connection);
+    assertThat(connection.getLastSyncedAt()).isEqualTo(start);
   }
 
   @Test

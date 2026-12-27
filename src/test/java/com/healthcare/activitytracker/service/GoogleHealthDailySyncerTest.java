@@ -16,6 +16,7 @@ import com.healthcare.activitytracker.model.entity.GoogleHealthConnection;
 import com.healthcare.activitytracker.model.entity.User;
 import com.healthcare.activitytracker.model.integration.DailyMetric;
 import com.healthcare.activitytracker.repository.DailyHealthMetricsRepository;
+import com.healthcare.activitytracker.repository.projection.NewestMetricDates;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.time.Clock;
@@ -27,7 +28,6 @@ import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -47,6 +47,7 @@ class GoogleHealthDailySyncerTest {
 
   @Mock private GoogleHealthClient client;
   @Mock private DailyHealthMetricsRepository repository;
+  @Mock private NewestMetricDates newest;
 
   private final GoogleHealthProperties properties = new GoogleHealthProperties();
   private final User user = User.builder().id(UUID.randomUUID()).email("o@example.com").build();
@@ -83,8 +84,16 @@ class GoogleHealthDailySyncerTest {
               }
               return google.getOrDefault(metric, Map.of());
             });
+    when(repository.findNewestMetricDates(user.getId())).thenReturn(newest);
     when(repository.findByUserIdAndDateBetweenOrderByDateAsc(any(), any(), any()))
         .thenReturn(stored);
+  }
+
+  /** The first day requested for each metric. */
+  private Map<DailyMetric, LocalDate> starts() {
+    Map<DailyMetric, LocalDate> starts = new EnumMap<>(DailyMetric.class);
+    windows.forEach((metric, window) -> starts.put(metric, window.get(0)));
+    return starts;
   }
 
   private void googleHas(DailyMetric metric, LocalDate date, String value) {
@@ -160,18 +169,56 @@ class GoogleHealthDailySyncerTest {
   }
 
   @Test
-  void laterSyncStartsSevenDaysBeforeNewestRow() {
-    LocalDate newest = TODAY.minusDays(3);
-    when(repository.findFirstByUserIdOrderByDateDesc(user.getId()))
-        .thenReturn(Optional.of(row(newest).build()));
+  void eachMetricRereadsSevenDaysBeforeItsOwnNewestDay() {
+    when(newest.getSteps()).thenReturn(TODAY.minusDays(1));
+    when(newest.getDistanceKm()).thenReturn(TODAY.minusDays(2));
+    when(newest.getCaloriesKcal()).thenReturn(TODAY.minusDays(3));
+    when(newest.getHeartRateAvg()).thenReturn(TODAY.minusDays(4));
+    when(newest.getRestingHeartRate()).thenReturn(TODAY.minusDays(5));
+    when(newest.getHrvMs()).thenReturn(TODAY.minusDays(6));
+    when(newest.getOxygenSaturationPct()).thenReturn(TODAY.minusDays(7));
+    when(newest.getRespiratoryRate()).thenReturn(TODAY.minusDays(8));
+    when(newest.getSleepTemperatureC()).thenReturn(TODAY.minusDays(9));
+    when(newest.getVo2Max()).thenReturn(TODAY.minusDays(40));
 
     syncer.sync(connection, "t");
 
-    assertThat(windows.values())
-        .allSatisfy(w -> assertThat(w.get(0)).isEqualTo(newest.minusDays(7)));
+    assertThat(starts())
+        .containsExactly(
+            Map.entry(DailyMetric.STEPS, TODAY.minusDays(8)),
+            Map.entry(DailyMetric.DISTANCE, TODAY.minusDays(9)),
+            Map.entry(DailyMetric.TOTAL_CALORIES, TODAY.minusDays(10)),
+            Map.entry(DailyMetric.HEART_RATE, TODAY.minusDays(11)),
+            Map.entry(DailyMetric.RESTING_HEART_RATE, TODAY.minusDays(12)),
+            Map.entry(DailyMetric.HEART_RATE_VARIABILITY, TODAY.minusDays(13)),
+            Map.entry(DailyMetric.OXYGEN_SATURATION, TODAY.minusDays(14)),
+            Map.entry(DailyMetric.RESPIRATORY_RATE, TODAY.minusDays(15)),
+            Map.entry(DailyMetric.SLEEP_TEMPERATURE, TODAY.minusDays(16)),
+            Map.entry(DailyMetric.VO2_MAX, TODAY.minusDays(47)));
+    // The stored rows are loaded from the earliest of those starts.
     verify(repository)
         .findByUserIdAndDateBetweenOrderByDateAsc(
-            user.getId(), newest.minusDays(7), TODAY.plusDays(1));
+            user.getId(), TODAY.minusDays(47), TODAY.plusDays(1));
+  }
+
+  @Test
+  void metricWithoutHistoryBackfillsThirtyDaysBesideOthers() {
+    when(newest.getSteps()).thenReturn(TODAY);
+
+    syncer.sync(connection, "t");
+
+    assertThat(starts())
+        .containsEntry(DailyMetric.STEPS, TODAY.minusDays(7))
+        .containsEntry(DailyMetric.HEART_RATE_VARIABILITY, TODAY.minusDays(30));
+  }
+
+  @Test
+  void futureDatedRowDoesNotShortenTheReread() {
+    when(newest.getSteps()).thenReturn(TODAY.plusDays(1));
+
+    syncer.sync(connection, "t");
+
+    assertThat(starts()).containsEntry(DailyMetric.STEPS, TODAY.minusDays(7));
   }
 
   @Test

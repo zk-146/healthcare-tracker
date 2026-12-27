@@ -415,6 +415,23 @@ class GoogleHealthClientTest {
   }
 
   @Test
+  void skipsListedPointsWithoutTheNumber() {
+    String response =
+        """
+        {"dataPoints":[
+          {"dailyVo2Max":{"date":{"year":2026,"month":12,"day":20},"estimated":true}},
+          {"dailyVo2Max":{"date":{"year":2026,"month":12,"day":20},"vo2Max":"NaN"}},
+          {"dailyVo2Max":{"date":{"year":2026,"month":12,"day":20},"vo2Max":44.5}},
+          {"dailyVo2Max":{"date":{"year":2026,"month":12,"day":21}}}]}
+        """;
+
+    Map<LocalDate, JsonNode> days = fetchDaily(DailyMetric.VO2_MAX, DAY, DAY.plusDays(2), response);
+
+    assertThat(days).containsOnlyKeys(DAY);
+    assertThat(days.get(DAY).path("vo2Max").asDouble()).isEqualTo(44.5);
+  }
+
+  @Test
   void rollUpHttpErrorThrows() {
     responseStatus = 403;
 

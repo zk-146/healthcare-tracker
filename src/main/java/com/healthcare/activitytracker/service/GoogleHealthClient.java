@@ -31,8 +31,9 @@ import org.springframework.web.client.RestClientResponseException;
 
 /**
  * REST client for the <a href="https://developers.google.com/health">Google Health API</a> (v4).
- * This is the only class that knows the wire format; everything else works with provider-neutral
- * objects such as {@link ImportedWorkout}.
+ * This class and {@link DailyMetric} describe the requests and response envelopes. {@link
+ * #fetchDaily} returns Google's value nodes as they are, so {@link GoogleHealthDailySyncer} also
+ * knows their field names. Workouts leave here as provider-neutral {@link ImportedWorkout}s.
  *
  * <p>A field that is missing or unreadable becomes null. A request that fails, or a response that
  * is not a JSON object, throws {@link GoogleHealthApiException}.
@@ -120,12 +121,15 @@ public class GoogleHealthClient {
     Map<LocalDate, JsonNode> days = new LinkedHashMap<>();
     for (JsonNode point : listDataPoints(accessToken, metric.getDataType(), filter)) {
       JsonNode value = point.path(metric.getValueField());
-      putDay(days, value.path("date"), value);
+      // Another source's point for the same date may be the one with the number.
+      if (doubleOrNull(value.path(metric.getNumberField())) != null) {
+        putDay(days, value.path("date"), value);
+      }
     }
     return days;
   }
 
-  /** Several sources can each report the same date; the first one listed wins. */
+  /** Several sources can each report the same date; the first one put wins. */
   private static void putDay(Map<LocalDate, JsonNode> days, JsonNode date, JsonNode value) {
     LocalDate day = parseDate(date);
     if (day != null && value.isObject()) {

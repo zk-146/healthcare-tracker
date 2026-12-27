@@ -5,7 +5,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.healthcare.activitytracker.model.entity.DailyHealthMetrics;
 import com.healthcare.activitytracker.model.entity.User;
+import com.healthcare.activitytracker.repository.projection.NewestMetricDates;
 import java.time.LocalDate;
+import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -61,7 +63,7 @@ class DailyHealthMetricsRepositoryPostgresTest {
     entityManager.clear();
 
     DailyHealthMetrics row =
-        repository.findFirstByUserIdOrderByDateDesc(user.getId()).orElseThrow();
+        repository.findByUserIdAndDateBetweenOrderByDateAsc(user.getId(), DAY, DAY).get(0);
 
     assertThat(row.getDate()).isEqualTo(DAY);
     assertThat(row.getSteps()).isEqualTo(8000);
@@ -105,14 +107,55 @@ class DailyHealthMetricsRepositoryPostgresTest {
   }
 
   @Test
-  void findsTheUsersLatestRow() {
-    save(user, DAY, 1);
-    save(user, DAY.plusDays(3), 2);
+  void findsTheNewestDayOfEachMetricForTheUser() {
+    repository.saveAndFlush(
+        DailyHealthMetrics.builder()
+            .user(user)
+            .date(DAY)
+            .steps(1)
+            .distanceKm(1.0)
+            .caloriesKcal(1.0)
+            .heartRateAvg(70.0)
+            .restingHeartRate(60)
+            .hrvMs(40.0)
+            .oxygenSaturationPct(96.0)
+            .respiratoryRate(14.0)
+            .sleepTemperatureC(33.0)
+            .vo2Max(44.0)
+            .build());
+    // Heart rate is marked by its average, so a later minimum alone does not count.
+    repository.saveAndFlush(
+        DailyHealthMetrics.builder()
+            .user(user)
+            .date(DAY.plusDays(3))
+            .steps(2)
+            .heartRateMin(50.0)
+            .build());
     save(otherUser, DAY.plusDays(5), 99);
 
-    assertThat(repository.findFirstByUserIdOrderByDateDesc(user.getId()))
-        .map(DailyHealthMetrics::getDate)
-        .contains(DAY.plusDays(3));
+    NewestMetricDates newest = repository.findNewestMetricDates(user.getId());
+
+    assertThat(newest.getSteps()).isEqualTo(DAY.plusDays(3));
+    assertThat(
+            List.of(
+                newest.getDistanceKm(),
+                newest.getCaloriesKcal(),
+                newest.getHeartRateAvg(),
+                newest.getRestingHeartRate(),
+                newest.getHrvMs(),
+                newest.getOxygenSaturationPct(),
+                newest.getRespiratoryRate(),
+                newest.getSleepTemperatureC(),
+                newest.getVo2Max()))
+        .containsOnly(DAY);
+  }
+
+  @Test
+  void newestMetricDatesAreNullWithoutRows() {
+    NewestMetricDates newest = repository.findNewestMetricDates(user.getId());
+
+    assertThat(newest.getSteps()).isNull();
+    assertThat(newest.getVo2Max()).isNull();
   }
 
   @Test

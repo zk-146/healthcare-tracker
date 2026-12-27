@@ -11,9 +11,12 @@ import com.healthcare.activitytracker.model.entity.GoogleHealthConnection;
 import com.healthcare.activitytracker.model.entity.User;
 import com.healthcare.activitytracker.model.integration.DailyMetric;
 import com.healthcare.activitytracker.repository.DailyHealthMetricsRepository;
+import com.healthcare.activitytracker.repository.projection.NewestMetricDates;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.util.Collections;
+import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.function.Consumer;
@@ -45,8 +48,9 @@ public class GoogleHealthDailySyncer {
   }
 
   /**
-   * Reads every {@link DailyMetric} and merges it into the stored rows. The first sync goes back
-   * {@code initialBackfillDays}; later ones start {@code resyncDays} before the newest row.
+   * Reads every {@link DailyMetric} and merges it into the stored rows. Each metric starts {@code
+   * resyncDays} before the newest day that has it, or goes back {@code initialBackfillDays} if none
+   * does, so one that failed earlier is still backfilled.
    *
    * <p>A metric that Google refuses or that fails is skipped, and a value Google does not report
    * never clears a stored one.
@@ -54,17 +58,19 @@ public class GoogleHealthDailySyncer {
   public void sync(GoogleHealthConnection connection, String accessToken) {
     User user = connection.getUser();
     LocalDate today = LocalDate.now(clock.withZone(ZoneOffset.UTC));
-    LocalDate from =
-        repository
-            .findFirstByUserIdOrderByDateDesc(user.getId())
-            .map(newest -> newest.getDate().minusDays(properties.getResyncDays()))
-            .orElseGet(() -> today.minusDays(properties.getInitialBackfillDays()));
+    NewestMetricDates newest = repository.findNewestMetricDates(user.getId());
+    Map<DailyMetric, LocalDate> starts = new EnumMap<>(DailyMetric.class);
+    for (DailyMetric metric : DailyMetric.values()) {
+      starts.put(metric, startDate(newestDay(newest, metric), today));
+    }
+    LocalDate earliestStart = Collections.min(starts.values());
     // Dates are the user's local ones, and users ahead of UTC are already on tomorrow.
     LocalDate toExclusive = today.plusDays(2);
 
     Map<LocalDate, DailyHealthMetrics> rows =
         repository
-            .findByUserIdAndDateBetweenOrderByDateAsc(user.getId(), from, toExclusive.minusDays(1))
+            .findByUserIdAndDateBetweenOrderByDateAsc(
+                user.getId(), earliestStart, toExclusive.minusDays(1))
             .stream()
             .collect(
                 Collectors.toMap(
@@ -76,7 +82,7 @@ public class GoogleHealthDailySyncer {
     for (DailyMetric metric : DailyMetric.values()) {
       Map<LocalDate, JsonNode> days;
       try {
-        days = client.fetchDaily(accessToken, metric, from, toExclusive);
+        days = client.fetchDaily(accessToken, metric, starts.get(metric), toExclusive);
       } catch (GoogleHealthApiException e) {
         // The message names the data type and the status, never any health data.
         log.warn("Skipping a daily metric: {}", e.getMessage());
@@ -97,6 +103,30 @@ public class GoogleHealthDailySyncer {
     repository.saveAll(rows.values());
   }
 
+  private LocalDate startDate(LocalDate newestDay, LocalDate today) {
+    if (newestDay == null) {
+      return today.minusDays(properties.getInitialBackfillDays());
+    }
+    // A row for tomorrow, from a user ahead of UTC, must not shorten the re-read.
+    LocalDate latest = newestDay.isAfter(today) ? today : newestDay;
+    return latest.minusDays(properties.getResyncDays());
+  }
+
+  private static LocalDate newestDay(NewestMetricDates newest, DailyMetric metric) {
+    return switch (metric) {
+      case STEPS -> newest.getSteps();
+      case DISTANCE -> newest.getDistanceKm();
+      case TOTAL_CALORIES -> newest.getCaloriesKcal();
+      case HEART_RATE -> newest.getHeartRateAvg();
+      case RESTING_HEART_RATE -> newest.getRestingHeartRate();
+      case HEART_RATE_VARIABILITY -> newest.getHrvMs();
+      case OXYGEN_SATURATION -> newest.getOxygenSaturationPct();
+      case RESPIRATORY_RATE -> newest.getRespiratoryRate();
+      case SLEEP_TEMPERATURE -> newest.getSleepTemperatureC();
+      case VO2_MAX -> newest.getVo2Max();
+    };
+  }
+
   /**
    * Copies the numbers present in {@code value} onto {@code row}; false if there were none. Heart
    * rate joins its three with {@code |}, not {@code ||}, so that each one is copied.
@@ -114,16 +144,16 @@ public class GoogleHealthDailySyncer {
               | set(doubleOrNull(value.path("beatsPerMinuteMin")), row::setHeartRateMin)
               | set(doubleOrNull(value.path("beatsPerMinuteMax")), row::setHeartRateMax);
       case RESTING_HEART_RATE ->
-          set(intOrNull(value.path("beatsPerMinute")), row::setRestingHeartRate);
+          set(intOrNull(value.path(metric.getNumberField())), row::setRestingHeartRate);
       case HEART_RATE_VARIABILITY ->
-          set(doubleOrNull(value.path("averageHeartRateVariabilityMilliseconds")), row::setHrvMs);
+          set(doubleOrNull(value.path(metric.getNumberField())), row::setHrvMs);
       case OXYGEN_SATURATION ->
-          set(doubleOrNull(value.path("averagePercentage")), row::setOxygenSaturationPct);
+          set(doubleOrNull(value.path(metric.getNumberField())), row::setOxygenSaturationPct);
       case RESPIRATORY_RATE ->
-          set(doubleOrNull(value.path("breathsPerMinute")), row::setRespiratoryRate);
+          set(doubleOrNull(value.path(metric.getNumberField())), row::setRespiratoryRate);
       case SLEEP_TEMPERATURE ->
-          set(doubleOrNull(value.path("nightlyTemperatureCelsius")), row::setSleepTemperatureC);
-      case VO2_MAX -> set(doubleOrNull(value.path("vo2Max")), row::setVo2Max);
+          set(doubleOrNull(value.path(metric.getNumberField())), row::setSleepTemperatureC);
+      case VO2_MAX -> set(doubleOrNull(value.path(metric.getNumberField())), row::setVo2Max);
     };
   }
 
