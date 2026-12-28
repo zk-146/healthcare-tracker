@@ -58,3 +58,30 @@ reload the page. Data appears after the next hourly sync.
   about 7 days. When the app asks you to reconnect, press **Reconnect**.
 - **Older connections.** A Fitbit connected before the app asked for the three scopes above must be
   connected again: press **Disconnect**, then **Connect watch**.
+
+### Known gaps
+
+The sync has only been run against a stand-in for Google, not a real Google account or Fitbit Air.
+After your first sync, check that steps, distance, calories and heart rate all appear.
+
+**Syncing**
+
+- Sleep and workouts that you delete in Google after they have synced stay here. You can delete a
+  synced workout in the app, but not a sleep.
+- Corrections made in Google update sleep and daily numbers from about the last 7 days. They never
+  update a workout that has already synced.
+- If you refuse access to workouts, daily numbers and sleep still sync, but the app logs an error
+  every hour. To stop it, connect again and approve workouts.
+- Disconnecting, or deleting your account, removes the stored tokens but not the app's access on
+  Google's side. Remove that in your Google Account, under third-party connections.
+
+**Dashboard**
+
+- More than 100 activities in 30 days shows an error in place of the workout cards.
+- Until daily numbers arrive, the "Latest day" card suggests importing a CSV when there are no
+  workouts, even if your watch is connected.
+- If daily numbers or sleep fail to load, "Last data" can show an older day than the newest one
+  stored.
+- Workouts are dated in UTC. In India, a workout that starts before 05:30 counts towards the
+  previous day.
+- Exact values for each day in the 30-day charts show only when you hover over them.
