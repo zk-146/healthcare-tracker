@@ -5,6 +5,7 @@ import type {
   ActivityResponse,
   AuthResponse,
   CsvImportResponse,
+  DailyHealth,
   DeepSeekStatusResponse,
   DigestResponse,
   GoogleHealthConnectResponse,
@@ -14,6 +15,7 @@ import type {
   Page,
   ProfileResponse,
   ProfileUpdateInput,
+  SleepNight,
   SummaryPeriod,
   SummaryResponse,
 } from './types';
@@ -69,6 +71,18 @@ export function listActivities(
 ): Promise<Page<ActivityResponse>> {
   const params = new URLSearchParams({ from, to, size: '100', sort: 'startedAt,desc' });
   return api.get<Page<ActivityResponse>>(`/api/v1/activities?${params.toString()}`);
+}
+
+/** Daily health numbers for an inclusive day range. Days without data are absent. */
+export function getDailyHealth(api: ApiClient, from: string, to: string): Promise<DailyHealth[]> {
+  const params = new URLSearchParams({ from, to });
+  return api.get<DailyHealth[]>(`/api/v1/health/daily?${params.toString()}`);
+}
+
+/** Sleeps that ended within an inclusive day range. */
+export function getSleep(api: ApiClient, from: string, to: string): Promise<SleepNight[]> {
+  const params = new URLSearchParams({ from, to });
+  return api.get<SleepNight[]>(`/api/v1/health/sleep?${params.toString()}`);
 }
 
 export function getSyncStatus(api: ApiClient): Promise<GoogleHealthStatusResponse> {

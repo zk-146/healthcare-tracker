@@ -18,6 +18,12 @@ services:
       AI_PROVIDER: ${AI_PROVIDER:-ollama}
       OLLAMA_BASE_URL: http://ollama:11434
       OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:14b}
+      # Fitbit sync via the Google Health API; see "Connect a Fitbit" in README.md.
+      GOOGLE_HEALTH_ENABLED: ${GOOGLE_HEALTH_ENABLED:-false}
+      GOOGLE_HEALTH_CLIENT_ID: ${GOOGLE_HEALTH_CLIENT_ID:-}
+      GOOGLE_HEALTH_CLIENT_SECRET: ${GOOGLE_HEALTH_CLIENT_SECRET:-}
+      GOOGLE_HEALTH_REDIRECT_URI: ${GOOGLE_HEALTH_REDIRECT_URI:-http://localhost:8080/api/v1/integrations/google-health/callback}
+      GOOGLE_HEALTH_TOKEN_KEY: ${GOOGLE_HEALTH_TOKEN_KEY:-change-me-token-encryption-key}
     depends_on:
       postgres:
         condition: service_healthy

@@ -8,6 +8,7 @@
   --accent: #3b6ea5;
   --danger: #c2410c;
   --on-accent: #ffffff;
+  --gap-mark: color-mix(in srgb, var(--text) 20%, transparent);
   --radius: 12px;
 }
 
@@ -21,6 +22,7 @@
     --accent: #78a6d8;
     --danger: #f0805a;
     --on-accent: #14202b;
+    --gap-mark: color-mix(in srgb, var(--text) 35%, transparent);
   }
 }
 
@@ -84,6 +86,42 @@ body {
   text-transform: uppercase;
   letter-spacing: 0.05em;
   color: var(--muted);
+}
+
+.stat-note {
+  display: block;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+/* These labels wrap to two lines on a phone, so they sit tighter than one-word ones. */
+.today-stats .stat-label {
+  display: block;
+  margin-top: 4px;
+  line-height: 1.4;
+  letter-spacing: 0.02em;
+}
+
+/* Full width under the three daily tiles, or alone when there are none. */
+.today-stats + .today-sleep {
+  margin-top: 8px;
+}
+
+.sleep-stages {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 2px 14px;
+  margin: 8px 8px 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.sleep-stages b {
+  font-weight: 600;
+  color: var(--text);
 }
 
 .streak-value {
@@ -152,6 +190,111 @@ body {
 .chart-axis span {
   flex: 1;
   text-align: center;
+}
+
+.trends-note {
+  margin: 0 0 14px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.trends {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 24px 20px;
+}
+
+/* Plots in one row stay level even when one chart's figures take two lines. */
+.trends > div {
+  display: flex;
+  flex-direction: column;
+}
+
+.trend-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.trend-figures {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 8px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+/* Long figures, such as durations, wrap as whole groups rather than inside one. */
+.trend-figures > span {
+  white-space: nowrap;
+}
+
+/* Low and High stay on the right when they wrap onto their own line. */
+.trend-figures > span:last-child {
+  margin-left: auto;
+}
+
+.trend-latest {
+  margin-right: 4px;
+  font-size: 20px;
+  letter-spacing: -0.02em;
+  color: var(--text);
+}
+
+.trend-plot {
+  margin-top: auto;
+  display: flex;
+  height: 64px;
+  border-bottom: 1px solid var(--line);
+}
+
+/* The whole column is hoverable, so a short bar or a small dot is easy to hit. */
+.trend-day {
+  flex: 1;
+  min-width: 0;
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  padding: 0 1px;
+}
+
+.trend-day:hover {
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+}
+
+.trend-bar {
+  width: 100%;
+  min-height: 2px;
+  border-radius: 3px 3px 0 0;
+  background: color-mix(in srgb, var(--accent) 75%, transparent);
+}
+
+.trend-dot {
+  --size: 8px;
+  position: absolute;
+  left: calc(50% - var(--size) / 2);
+  bottom: calc(var(--position) * (100% - var(--size)));
+  width: var(--size);
+  height: var(--size);
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.trend-missing {
+  width: 100%;
+  height: 2px;
+  background: var(--gap-mark);
+}
+
+.trend-axis {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--muted);
 }
 
 .day-row {

@@ -3,6 +3,7 @@ package com.healthcare.activitytracker.service;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.healthcare.activitytracker.config.GoogleHealthProperties;
+import com.healthcare.activitytracker.util.RestClientFactory;
 import java.security.SecureRandom;
 import java.time.LocalDateTime;
 import java.util.Base64;
@@ -60,7 +61,11 @@ public class GoogleHealthOAuthService {
     this.properties = properties;
     this.objectMapper = objectMapper;
     this.nowMs = nowMs;
-    this.restClient = RestClient.create();
+    this.restClient =
+        RestClientFactory.withTimeouts(
+            properties.getTokenUri(),
+            GoogleHealthClient.CONNECT_TIMEOUT_MS,
+            GoogleHealthClient.READ_TIMEOUT_MS);
   }
 
   /**
@@ -73,16 +78,22 @@ public class GoogleHealthOAuthService {
     stateToUser.put(state, new StateEntry(userId, nowMs.getAsLong()));
 
     return UriComponentsBuilder.fromUriString(properties.getAuthUri())
-        .queryParam("client_id", properties.getClientId())
-        .queryParam("redirect_uri", properties.getRedirectUri())
+        .queryParam("client_id", "{clientId}")
+        .queryParam("redirect_uri", "{redirectUri}")
         .queryParam("response_type", "code")
-        .queryParam("scope", String.join(" ", properties.getScopes()))
+        .queryParam("scope", "{scope}")
         // access_type=offline + prompt=consent guarantees a refresh token is returned.
         .queryParam("access_type", "offline")
         .queryParam("prompt", "consent")
         .queryParam("include_granted_scopes", "true")
-        .queryParam("state", state)
-        .build()
+        .queryParam("state", "{state}")
+        // Encoding the template before expanding it also encodes the reserved characters in values.
+        .encode()
+        .buildAndExpand(
+            properties.getClientId(),
+            properties.getRedirectUri(),
+            String.join(" ", properties.getScopes()),
+            state)
         .toUriString();
   }
 

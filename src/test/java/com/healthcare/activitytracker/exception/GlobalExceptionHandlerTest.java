@@ -226,6 +226,21 @@ class GlobalExceptionHandlerTest {
   }
 
   @Test
+  void handleGoogleHealthApi_returns502WithoutEchoingTheExceptionMessage() {
+    ResponseEntity<Map<String, Object>> response =
+        handler.handleGoogleHealthApi(new GoogleHealthApiException("exercise read returned 403"));
+
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_GATEWAY);
+    assertThat(response.getBody())
+        .containsEntry(
+            "error",
+            "Google Health could not be read. Check that the Google Health API is enabled for your"
+                + " Cloud project, then try again.");
+    assertThat(response.getBody()).containsEntry("details", null);
+    assertThat(response.getBody()).containsKey("timestamp");
+  }
+
+  @Test
   void handleGeneral_returns500WithGenericMessage() {
     ResponseEntity<Map<String, Object>> response =
         handler.handleGeneral(new RuntimeException("boom"));

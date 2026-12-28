@@ -53,6 +53,8 @@ class GoogleHealthRevokedTokenTransactionTest {
   @Mock private GoogleHealthConnectionService connectionServiceMock;
   @Mock private GoogleHealthClient client;
   @Mock private ActivityService activityService;
+  @Mock private GoogleHealthDailySyncer dailySyncer;
+  @Mock private GoogleHealthSleepSyncer sleepSyncer;
 
   private final GoogleHealthProperties properties = new GoogleHealthProperties();
   private GoogleHealthConnection connection;
@@ -111,7 +113,13 @@ class GoogleHealthRevokedTokenTransactionTest {
     GoogleHealthConnectionSyncer syncer =
         transactional(
             new GoogleHealthConnectionSyncer(
-                connectionRepository, connectionServiceMock, client, activityService, properties));
+                connectionRepository,
+                connectionServiceMock,
+                client,
+                activityService,
+                dailySyncer,
+                sleepSyncer,
+                properties));
     when(connectionServiceMock.getFreshAccessToken(connection))
         .thenThrow(new RefreshTokenRevokedException("revoked", null));
 
@@ -121,7 +129,7 @@ class GoogleHealthRevokedTokenTransactionTest {
     verify(txManager).commit(txStatus);
     verify(txManager, never()).rollback(any());
     // Thrown before any import or watermark update, so committing writes nothing else.
-    verifyNoInteractions(client, activityService);
+    verifyNoInteractions(client, activityService, dailySyncer, sleepSyncer);
     verify(connectionRepository, never()).save(any());
   }
 
@@ -134,7 +142,13 @@ class GoogleHealthRevokedTokenTransactionTest {
     GoogleHealthConnectionSyncer syncer =
         transactional(
             new GoogleHealthConnectionSyncer(
-                connectionRepository, connectionServiceMock, client, activityService, properties));
+                connectionRepository,
+                connectionServiceMock,
+                client,
+                activityService,
+                dailySyncer,
+                sleepSyncer,
+                properties));
     when(connectionServiceMock.getFreshAccessToken(connection))
         .thenThrow(new IllegalStateException("boom"));
 

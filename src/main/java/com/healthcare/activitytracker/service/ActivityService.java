@@ -5,12 +5,14 @@ import com.healthcare.activitytracker.exception.ResourceNotFoundException;
 import com.healthcare.activitytracker.model.dto.ActivityRequest;
 import com.healthcare.activitytracker.model.dto.ActivityResponse;
 import com.healthcare.activitytracker.model.entity.Activity;
+import com.healthcare.activitytracker.model.entity.DismissedImport;
 import com.healthcare.activitytracker.model.entity.User;
 import com.healthcare.activitytracker.model.enums.ActivitySource;
 import com.healthcare.activitytracker.model.enums.ActivityType;
 import com.healthcare.activitytracker.model.event.ActivityCreatedEvent;
 import com.healthcare.activitytracker.model.integration.ImportedWorkout;
 import com.healthcare.activitytracker.repository.ActivityRepository;
+import com.healthcare.activitytracker.repository.DismissedImportRepository;
 import com.healthcare.activitytracker.repository.UserRepository;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -41,18 +43,21 @@ public class ActivityService {
   private final ActivityEventPublisher activityEventPublisher;
   private final ActivityTypeMapper activityTypeMapper;
   private final CalorieEstimator calorieEstimator;
+  private final DismissedImportRepository dismissedImportRepository;
 
   public ActivityService(
       ActivityRepository activityRepository,
       UserRepository userRepository,
       ActivityEventPublisher activityEventPublisher,
       ActivityTypeMapper activityTypeMapper,
-      CalorieEstimator calorieEstimator) {
+      CalorieEstimator calorieEstimator,
+      DismissedImportRepository dismissedImportRepository) {
     this.activityRepository = activityRepository;
     this.userRepository = userRepository;
     this.activityEventPublisher = activityEventPublisher;
     this.activityTypeMapper = activityTypeMapper;
     this.calorieEstimator = calorieEstimator;
+    this.dismissedImportRepository = dismissedImportRepository;
   }
 
   /**
@@ -90,12 +95,13 @@ public class ActivityService {
    *
    * <p>Idempotent: if a workout with the same {@code externalId} already exists for the user,
    * nothing is written and {@code false} is returned. This lets the scheduled sync re-poll
-   * overlapping windows safely.
+   * overlapping windows safely. A device-synced ({@code IOT}) workout that the user has deleted is
+   * skipped too.
    *
    * @param userId the owner importing the workout
    * @param workout the provider-neutral workout to import
-   * @param deviceLabel value stored in {@code device_id} (e.g. "fitbit-charge-6")
-   * @return {@code true} if a new activity was created, {@code false} if it was a duplicate
+   * @param deviceLabel value stored in {@code device_id} (e.g. "fitbit-air")
+   * @return {@code true} if a new activity was created, {@code false} if it was skipped
    * @throws com.healthcare.activitytracker.exception.ResourceNotFoundException if the user does not
    *     exist
    */
@@ -114,7 +120,14 @@ public class ActivityService {
       UUID userId, ImportedWorkout workout, String deviceLabel, ActivitySource source) {
     if (workout.getExternalId() != null
         && activityRepository.existsByUserIdAndExternalId(userId, workout.getExternalId())) {
-      log.debug("Skipping already-imported workout externalId={}", workout.getExternalId());
+      log.debug("Skipping an already-imported workout for user {}", userId);
+      return false;
+    }
+    // Only syncs honour a deletion: uploading a file again is deliberate and may restore rows.
+    if (source == ActivitySource.IOT
+        && workout.getExternalId() != null
+        && dismissedImportRepository.existsByUserIdAndExternalId(userId, workout.getExternalId())) {
+      log.debug("Skipping a workout user {} deleted", userId);
       return false;
     }
 
@@ -140,11 +153,7 @@ public class ActivityService {
             .build();
 
     activity = activityRepository.saveAndFlush(activity);
-    log.info(
-        "Imported activity {} [type={}, externalId={}]",
-        activity.getId(),
-        activity.getActivityType(),
-        activity.getExternalId());
+    log.info("Imported activity {} [type={}]", activity.getId(), activity.getActivityType());
 
     activityEventPublisher.publishActivityCreated(toEvent(activity));
     return true;
@@ -316,7 +325,8 @@ public class ActivityService {
   }
 
   /**
-   * Permanently deletes an activity record, scoped to the requesting user.
+   * Permanently deletes an activity record, scoped to the requesting user. Deleting a device-synced
+   * activity also records its source id, so that later syncs do not bring it back.
    *
    * @param userId the authenticated user's ID
    * @param activityId the activity to delete
@@ -330,8 +340,24 @@ public class ActivityService {
             .findByIdAndUserId(activityId, userId)
             .orElseThrow(() -> new ResourceNotFoundException("Activity not found"));
 
+    if (activity.getSource() == ActivitySource.IOT && activity.getExternalId() != null) {
+      dismissImport(activity);
+    }
     activityRepository.delete(activity);
     log.info("Activity deleted: {}", activityId);
+  }
+
+  private void dismissImport(Activity activity) {
+    UUID userId = activity.getUser().getId();
+    if (dismissedImportRepository.existsByUserIdAndExternalId(userId, activity.getExternalId())) {
+      return;
+    }
+    dismissedImportRepository.save(
+        DismissedImport.builder()
+            .user(activity.getUser())
+            .externalId(activity.getExternalId())
+            .dismissedAt(LocalDateTime.now(ZoneOffset.UTC))
+            .build());
   }
 
   private ActivityResponse toResponse(Activity activity) {

@@ -5,7 +5,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.stereotype.Component;
 
 /**
- * Configuration for the Google Health API integration (Fitbit Charge 6 import).
+ * Configuration for the Google Health API integration (Fitbit Air import).
  *
  * <p>Bound from {@code app.integrations.google-health.*}. The integration is disabled by default so
  * the application (and the test suite) runs without any Google credentials; set {@code
@@ -39,9 +39,9 @@ public class GoogleHealthProperties {
   /** Scopes requested at consent time. */
   private List<String> scopes =
       List.of(
-          "https://www.googleapis.com/auth/health.exercise.read",
-          "https://www.googleapis.com/auth/health.heartrate.read",
-          "https://www.googleapis.com/auth/health.location.read");
+          "https://www.googleapis.com/auth/googlehealth.activity_and_fitness.readonly",
+          "https://www.googleapis.com/auth/googlehealth.health_metrics_and_measurements.readonly",
+          "https://www.googleapis.com/auth/googlehealth.sleep.readonly");
 
   /**
    * The token-encryption key that ships in this repository. {@code StartupSecretValidator} refuses
@@ -57,10 +57,16 @@ public class GoogleHealthProperties {
   private String tokenEncryptionKey = DEFAULT_TOKEN_ENCRYPTION_KEY;
 
   /** Stored in {@code activities.device_id} for imported workouts. */
-  private String deviceLabel = "fitbit-charge-6";
+  private String deviceLabel = "fitbit-air";
 
   /** How far back to look on the very first sync, when there is no watermark yet. */
   private int initialBackfillDays = 30;
+
+  /**
+   * How many days before the watermark later syncs read again, to pick up records that reach Google
+   * late or change after the first read.
+   */
+  private int resyncDays = 7;
 
   public boolean isEnabled() {
     return enabled;
@@ -148,5 +154,13 @@ public class GoogleHealthProperties {
 
   public void setInitialBackfillDays(int initialBackfillDays) {
     this.initialBackfillDays = initialBackfillDays;
+  }
+
+  public int getResyncDays() {
+    return resyncDays;
+  }
+
+  public void setResyncDays(int resyncDays) {
+    this.resyncDays = resyncDays;
   }
 }

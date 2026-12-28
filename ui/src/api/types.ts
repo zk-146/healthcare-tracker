@@ -53,6 +53,40 @@ export interface SummaryResponse {
   byActivityType: ActivityTypeSummary[];
 }
 
+/** GET /api/v1/health/daily — one day of watch numbers. Null means not recorded, never zero. */
+export interface DailyHealth {
+  /** The user's calendar day, "YYYY-MM-DD". */
+  date: string;
+  steps: number | null;
+  distanceKm: number | null;
+  caloriesKcal: number | null;
+  restingHeartRate: number | null;
+  heartRateAvg: number | null;
+  heartRateMin: number | null;
+  heartRateMax: number | null;
+  hrvMs: number | null;
+  oxygenSaturationPct: number | null;
+  respiratoryRate: number | null;
+  sleepTemperatureC: number | null;
+  vo2Max: number | null;
+}
+
+/** GET /api/v1/health/sleep — one sleep, a night or a nap. Null means not recorded, never zero. */
+export interface SleepNight {
+  /** Zoneless UTC, so not a local clock time. */
+  startedAt: string;
+  /** Zoneless UTC, so not a local clock time. */
+  endedAt: string;
+  /** The user's calendar day the sleep ended on, "YYYY-MM-DD". */
+  wakeDate: string;
+  minutesAsleep: number | null;
+  minutesAwake: number | null;
+  minutesLight: number | null;
+  minutesDeep: number | null;
+  minutesRem: number | null;
+  mainSleep: boolean;
+}
+
 export interface AuthResponse {
   token: string;
   refreshToken: string;

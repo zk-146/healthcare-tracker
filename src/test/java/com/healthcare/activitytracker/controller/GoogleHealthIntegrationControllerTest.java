@@ -1,5 +1,6 @@
 package com.healthcare.activitytracker.controller;
 
+import static org.junit.jupiter.params.provider.Arguments.arguments;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -23,9 +24,14 @@ import com.healthcare.activitytracker.service.TokenBlacklistService;
 import com.healthcare.activitytracker.util.JwtUtil;
 import java.time.LocalDateTime;
 import java.util.Collections;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
@@ -105,16 +111,63 @@ class GoogleHealthIntegrationControllerTest {
     verify(connectionService).completeConnection("auth-code", "the-state");
   }
 
+  private static Stream<Arguments> missingScopes() {
+    String prefix = "https://www.googleapis.com/auth/googlehealth.";
+    String activity = prefix + "activity_and_fitness.readonly";
+    String health = prefix + "health_metrics_and_measurements.readonly";
+    String sleep = prefix + "sleep.readonly";
+    return Stream.of(
+        arguments(
+            List.of(sleep),
+            "Connected, but sleep was not allowed. Disconnect and connect again to add it."),
+        arguments(
+            List.of(activity),
+            "Connected, but workouts and steps were not allowed."
+                + " Disconnect and connect again to add them."),
+        arguments(
+            List.of(activity, sleep),
+            "Connected, but workouts and steps, and sleep were not allowed."
+                + " Disconnect and connect again to add them."),
+        arguments(
+            List.of(activity, health, sleep),
+            "Connected, but workouts and steps, heart and other health numbers, and sleep were not"
+                + " allowed. Disconnect and connect again to add them."),
+        arguments(
+            List.of("https://example.com/unknown-scope"),
+            "Connected, but other data was not allowed."
+                + " Disconnect and connect again to add it."));
+  }
+
+  @ParameterizedTest
+  @MethodSource("missingScopes")
+  void callback_namesTheDataThatWasNotAllowed(List<String> missing, String text) throws Exception {
+    when(properties.isEnabled()).thenReturn(true);
+    when(connectionService.completeConnection("auth-code", "the-state")).thenReturn(missing);
+
+    mockMvc
+        .perform(
+            get("/api/v1/integrations/google-health/callback")
+                .param("code", "auth-code")
+                .param("state", "the-state"))
+        .andExpect(status().isOk())
+        .andExpect(
+            org.springframework.test.web.servlet.result.MockMvcResultMatchers.content()
+                .string(text));
+  }
+
   @Test
   void callback_returnsBadRequestWhenGoogleReportsError() throws Exception {
     when(properties.isEnabled()).thenReturn(true);
 
     mockMvc
-        .perform(get("/api/v1/integrations/google-health/callback").param("error", "access_denied"))
+        .perform(
+            get("/api/v1/integrations/google-health/callback")
+                .param("error", "any text from the link"))
         .andExpect(status().isBadRequest())
         .andExpect(
             org.springframework.test.web.servlet.result.MockMvcResultMatchers.content()
-                .string("Authorization failed: access_denied"));
+                .string(
+                    "Google did not approve the connection. Go back to the app and try again."));
   }
 
   @Test

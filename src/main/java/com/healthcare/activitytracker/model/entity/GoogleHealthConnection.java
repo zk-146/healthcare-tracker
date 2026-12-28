@@ -10,7 +10,7 @@ import org.hibernate.annotations.UpdateTimestamp;
 
 /**
  * Stores a user's link to the Google Health API (the successor to the Fitbit Web API), through
- * which Fitbit Charge 6 data is imported.
+ * which Fitbit Air data is imported.
  *
  * <p>OAuth tokens are persisted encrypted at rest. Because this is a personal, single-user
  * integration running with a consumer Google account in OAuth "Testing" mode, the refresh token is

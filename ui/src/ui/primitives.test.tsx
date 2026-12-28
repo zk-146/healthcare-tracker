@@ -23,6 +23,15 @@ describe('primitives', () => {
     expect(screen.getByText('steps')).toBeInTheDocument();
   });
 
+  it('Stat shows a note only when given one', () => {
+    const { container } = render(<Stat value="58" label="bpm" note="Tue 25 Aug" />);
+    expect(screen.getByText('Tue 25 Aug')).toBeInTheDocument();
+    expect(container.querySelectorAll('.stat-note')).toHaveLength(1);
+
+    const plain = render(<Stat value="58" label="bpm" />);
+    expect(plain.container.querySelector('.stat-note')).toBeNull();
+  });
+
   it('Skeleton is hidden from assistive technology', () => {
     const { container } = render(<Skeleton />);
     expect(container.firstChild).toHaveAttribute('aria-hidden', 'true');

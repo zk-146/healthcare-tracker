@@ -13,6 +13,7 @@ import com.healthcare.activitytracker.service.GoogleHealthOAuthService;
 import com.healthcare.activitytracker.service.GoogleHealthOAuthService.RefreshTokenRevokedException;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -28,7 +29,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Endpoints for linking the owner's Fitbit (Charge 6) account via the Google Health API.
+ * Endpoints for linking the owner's Fitbit Air account via the Google Health API.
  *
  * <p>Flow: {@code GET /connect} returns the Google consent URL → the owner approves in a browser →
  * Google redirects to {@code GET /callback}, which stores the tokens. The callback is the only
@@ -41,6 +42,16 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/v1/integrations/google-health")
 public class GoogleHealthIntegrationController {
+
+  /** What each scope gives access to, in the words shown to the owner. */
+  private static final Map<String, String> SCOPE_NAMES =
+      Map.of(
+          "https://www.googleapis.com/auth/googlehealth.activity_and_fitness.readonly",
+          "workouts and steps",
+          "https://www.googleapis.com/auth/googlehealth.health_metrics_and_measurements.readonly",
+          "heart and other health numbers",
+          "https://www.googleapis.com/auth/googlehealth.sleep.readonly",
+          "sleep");
 
   private final GoogleHealthOAuthService oauthService;
   private final GoogleHealthConnectionService connectionService;
@@ -79,12 +90,36 @@ public class GoogleHealthIntegrationController {
     if (error != null) {
       return ResponseEntity.badRequest()
           .contentType(MediaType.TEXT_PLAIN)
-          .body("Authorization failed: " + error);
+          .body("Google did not approve the connection. Go back to the app and try again.");
     }
-    connectionService.completeConnection(code, state);
+    List<String> missingScopes = connectionService.completeConnection(code, state);
     return ResponseEntity.ok()
         .contentType(MediaType.TEXT_PLAIN)
-        .body("Fitbit (Google Health) connected. You can close this window.");
+        .body(
+            missingScopes.isEmpty()
+                ? "Fitbit (Google Health) connected. You can close this window."
+                : describeMissing(missingScopes));
+  }
+
+  private static String describeMissing(List<String> missingScopes) {
+    List<String> names =
+        missingScopes.stream()
+            .map(scope -> SCOPE_NAMES.getOrDefault(scope, "other data"))
+            .distinct()
+            .toList();
+    int last = names.size() - 1;
+    // The names contain "and" themselves, so a comma comes before the one that joins them.
+    String list =
+        last == 0
+            ? names.get(0)
+            : String.join(", ", names.subList(0, last)) + ", and " + names.get(last);
+    // The names of several kinds of data are plural, "sleep" and "other data" are not.
+    boolean plural = last > 0 || list.contains(" and ");
+    return "Connected, but "
+        + list
+        + (plural ? " were" : " was")
+        + " not allowed. Disconnect and connect again to add "
+        + (plural ? "them." : "it.");
   }
 
   /** Reports whether the integration is linked and when it last synced. */

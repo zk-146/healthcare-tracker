@@ -12,8 +12,13 @@ import com.healthcare.activitytracker.model.dto.ProfileResponse;
 import com.healthcare.activitytracker.model.dto.ProfileUpdateRequest;
 import com.healthcare.activitytracker.model.entity.User;
 import com.healthcare.activitytracker.repository.ActivityRepository;
+import com.healthcare.activitytracker.repository.DailyHealthMetricsRepository;
 import com.healthcare.activitytracker.repository.DeepSeekConnectionRepository;
+import com.healthcare.activitytracker.repository.DismissedImportRepository;
+import com.healthcare.activitytracker.repository.GoogleHealthConnectionRepository;
+import com.healthcare.activitytracker.repository.OutboxEventRepository;
 import com.healthcare.activitytracker.repository.RefreshTokenRepository;
+import com.healthcare.activitytracker.repository.SleepSessionRepository;
 import com.healthcare.activitytracker.repository.StreakMilestoneRepository;
 import com.healthcare.activitytracker.repository.UserRepository;
 import java.time.LocalDate;
@@ -34,6 +39,11 @@ class ProfileServiceTest {
   @Mock private RefreshTokenRepository refreshTokenRepository;
   @Mock private StreakMilestoneRepository streakMilestoneRepository;
   @Mock private DeepSeekConnectionRepository deepSeekConnectionRepository;
+  @Mock private DailyHealthMetricsRepository dailyHealthMetricsRepository;
+  @Mock private SleepSessionRepository sleepSessionRepository;
+  @Mock private GoogleHealthConnectionRepository googleHealthConnectionRepository;
+  @Mock private DismissedImportRepository dismissedImportRepository;
+  @Mock private OutboxEventRepository outboxEventRepository;
 
   private ProfileService profileService;
   private final UUID userId = UUID.randomUUID();
@@ -46,7 +56,12 @@ class ProfileServiceTest {
             activityRepository,
             refreshTokenRepository,
             streakMilestoneRepository,
-            deepSeekConnectionRepository);
+            deepSeekConnectionRepository,
+            dailyHealthMetricsRepository,
+            sleepSessionRepository,
+            googleHealthConnectionRepository,
+            dismissedImportRepository,
+            outboxEventRepository);
   }
 
   private User buildUser() {
@@ -132,6 +147,10 @@ class ProfileServiceTest {
     verify(streakMilestoneRepository).deleteAllByUserId(userId);
     verify(activityRepository).deleteAllByUserId(userId);
     verify(deepSeekConnectionRepository).deleteAllByUserId(userId);
+    verify(dailyHealthMetricsRepository).deleteAllByUserId(userId);
+    verify(sleepSessionRepository).deleteAllByUserId(userId);
+    verify(googleHealthConnectionRepository).deleteAllByUserId(userId);
+    verify(dismissedImportRepository).deleteAllByUserId(userId);
     verify(userRepository).delete(user);
   }
 
@@ -146,6 +165,10 @@ class ProfileServiceTest {
     verify(streakMilestoneRepository, never()).deleteAllByUserId(any());
     verify(activityRepository, never()).deleteAllByUserId(any());
     verify(deepSeekConnectionRepository, never()).deleteAllByUserId(any());
+    verify(dailyHealthMetricsRepository, never()).deleteAllByUserId(any());
+    verify(sleepSessionRepository, never()).deleteAllByUserId(any());
+    verify(googleHealthConnectionRepository, never()).deleteAllByUserId(any());
+    verify(dismissedImportRepository, never()).deleteAllByUserId(any());
     verify(userRepository, never()).delete(any());
   }
 }
